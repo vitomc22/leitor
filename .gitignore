@@ -1,0 +1,5 @@
+/target
+/android/build
+*.apk
+*.idsig
+/testdata/out

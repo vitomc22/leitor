@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/core-text", "crates/core-pdf"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+core-text = { path = "crates/core-text" }
+core-pdf = { path = "crates/core-pdf" }
+translate = { path = "crates/translate" }
+lexicon = { path = "crates/lexicon" }
+ocr = { path = "crates/ocr" }
+store = { path = "crates/store" }
+image-fx = { path = "crates/image-fx" }
+log = "0.4"
+rusqlite = { version = "0.43", features = ["bundled"] }
+unicode-segmentation = "1.12"
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

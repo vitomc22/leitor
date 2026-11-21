@@ -1,0 +1,300 @@
+//! Acesso ao PDF via pdfium. Todo uso do pdfium acontece numa única thread
+//! dedicada (pdfium não é thread-safe); o resto do app conversa com ela por
+//! canais através de [`PdfEngine`].
+
+pub mod analyze;
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::path::Path;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread;
+use std::time::Instant;
+
+use anyhow::{anyhow, Result};
+use core_text::{RawChar, Rect};
+use pdfium_render::prelude::*;
+
+/// Bitmap em escala de cinza (1 byte por pixel, sem padding).
+#[derive(Clone)]
+pub struct GrayImage {
+    pub w: u32,
+    pub h: u32,
+    pub px: Vec<u8>,
+}
+
+impl GrayImage {
+    pub fn new(w: u32, h: u32, fill: u8) -> Self {
+        GrayImage { w, h, px: vec![fill; (w * h) as usize] }
+    }
+    pub fn bytes(&self) -> usize {
+        self.px.len()
+    }
+}
+
+/// Conteúdo extraído de uma página.
+pub struct PageText {
+    pub width: f32,
+    pub height: f32,
+    pub chars: Vec<RawChar>,
+    /// Caixas de imagens (figuras) em coordenadas da página.
+    pub figures: Vec<Rect>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DocInfo {
+    pub page_count: u32,
+    pub title: Option<String>,
+    /// Tamanho (largura, altura) em pontos de cada página.
+    pub sizes: Vec<(f32, f32)>,
+}
+
+pub type DocId = u64;
+
+enum Req {
+    Open { id: DocId, file: File, reply: Sender<Result<DocInfo>> },
+    Close { id: DocId },
+    /// Renderiza a página inteira com largura `w` px.
+    Render { id: DocId, page: u32, w: u32, reply: Sender<Result<GrayImage>> },
+    /// Renderiza uma região (em pontos) da página na escala `scale` (px/pt).
+    RenderRegion { id: DocId, page: u32, region: Rect, scale: f32, reply: Sender<Result<GrayImage>> },
+    Extract { id: DocId, page: u32, reply: Sender<Result<PageText>> },
+}
+
+/// Handle clonável para a thread do pdfium.
+#[derive(Clone)]
+pub struct PdfEngine {
+    // Dois canais: renderização tem prioridade sobre extração.
+    hi: Sender<Req>,
+    lo: Sender<Req>,
+}
+
+impl PdfEngine {
+    /// Inicia a thread do pdfium. `lib` = caminho de libpdfium.so; `None` usa
+    /// o carregador do sistema (no Android a lib está no nativeLibraryDir).
+    pub fn start(lib: Option<&Path>) -> Result<PdfEngine> {
+        let bindings = match lib {
+            Some(p) => Pdfium::bind_to_library(p),
+            None => Pdfium::bind_to_system_library(),
+        }
+        .map_err(|e| anyhow!("pdfium: {e:?}"))?;
+        let (hi, hrx) = channel();
+        let (lo, lrx) = channel();
+        // `Pdfium` não é Send em todas as configurações: movemos só os bindings.
+        let bindings = SendBox(bindings);
+        thread::Builder::new()
+            .name("pdfium".into())
+            .spawn(move || {
+                let b = bindings;
+                let pdfium: &'static Pdfium = Box::leak(Box::new(Pdfium::new(b.0)));
+                worker(pdfium, hrx, lrx)
+            })?;
+        Ok(PdfEngine { hi, lo })
+    }
+
+    pub fn open(&self, id: DocId, file: File) -> Result<DocInfo> {
+        let (tx, rx) = channel();
+        self.hi.send(Req::Open { id, file, reply: tx })?;
+        rx.recv()?
+    }
+
+    pub fn close(&self, id: DocId) {
+        let _ = self.hi.send(Req::Close { id });
+    }
+
+    pub fn render(&self, id: DocId, page: u32, w: u32) -> Result<GrayImage> {
+        let (tx, rx) = channel();
+        self.hi.send(Req::Render { id, page, w, reply: tx })?;
+        rx.recv()?
+    }
+
+    pub fn render_region(&self, id: DocId, page: u32, region: Rect, scale: f32) -> Result<GrayImage> {
+        let (tx, rx) = channel();
+        self.hi.send(Req::RenderRegion { id, page, region, scale, reply: tx })?;
+        rx.recv()?
+    }
+
+    /// Extração de texto (fila de baixa prioridade).
+    pub fn extract(&self, id: DocId, page: u32) -> Result<PageText> {
+        let (tx, rx) = channel();
+        self.lo.send(Req::Extract { id, page, reply: tx })?;
+        rx.recv()?
+    }
+}
+
+struct SendBox<T>(T);
+unsafe impl<T> Send for SendBox<T> {}
+
+fn worker(pdfium: &'static Pdfium, hi: Receiver<Req>, lo: Receiver<Req>) {
+    let mut docs: HashMap<DocId, PdfDocument<'static>> = HashMap::new();
+    loop {
+        // Prioriza a fila alta; bloqueia curto na baixa para não girar em vão.
+        let req = match hi.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+            Err(_) => match lo.recv_timeout(std::time::Duration::from_millis(5)) {
+                Ok(r) => r,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => match hi.recv_timeout(std::time::Duration::from_millis(20)) {
+                    Ok(r) => r,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(_) => return,
+                },
+                Err(_) => match hi.recv() {
+                    Ok(r) => r,
+                    Err(_) => return,
+                },
+            },
+        };
+        match req {
+            Req::Open { id, file, reply } => {
+                let r = open_doc(pdfium, file).map(|(d, info)| {
+                    docs.insert(id, d);
+                    info
+                });
+                let _ = reply.send(r);
+            }
+            Req::Close { id } => {
+                docs.remove(&id);
+            }
+            Req::Render { id, page, w, reply } => {
+                let r = docs.get(&id).ok_or_else(|| anyhow!("doc {id} fechado")).and_then(|d| render(d, page, w));
+                let _ = reply.send(r);
+            }
+            Req::RenderRegion { id, page, region, scale, reply } => {
+                let r = docs
+                    .get(&id)
+                    .ok_or_else(|| anyhow!("doc {id} fechado"))
+                    .and_then(|d| render_region(d, page, region, scale));
+                let _ = reply.send(r);
+            }
+            Req::Extract { id, page, reply } => {
+                let r = docs.get(&id).ok_or_else(|| anyhow!("doc {id} fechado")).and_then(|d| extract(d, page));
+                let _ = reply.send(r);
+            }
+        }
+    }
+}
+
+fn open_doc(pdfium: &'static Pdfium, file: File) -> Result<(PdfDocument<'static>, DocInfo)> {
+    let doc = pdfium.load_pdf_from_reader(file, None).map_err(|e| match e {
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
+            anyhow!("PDF protegido por senha — não suportado")
+        }
+        e => anyhow!("não foi possível abrir o PDF: {e:?}"),
+    })?;
+    let pages = doc.pages();
+    let n = pages.len() as u32;
+    let mut sizes = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        // page_size não carrega a página inteira.
+        let r = pages.page_size(i as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
+        sizes.push((r.width().value, r.height().value));
+    }
+    let title = doc.metadata().get(PdfDocumentMetadataTagType::Title).map(|t| t.value().to_string()).filter(|t| !t.trim().is_empty());
+    Ok((doc, DocInfo { page_count: n, title, sizes }))
+}
+
+fn gray_from_bitmap(bmp: &PdfBitmap) -> GrayImage {
+    let w = bmp.width() as u32;
+    let h = bmp.height() as u32;
+    let raw = bmp.as_raw_bytes();
+    let stride = if h > 0 { raw.len() / h as usize } else { 0 };
+    if stride == w as usize {
+        return GrayImage { w, h, px: raw };
+    }
+    let mut px = Vec::with_capacity((w * h) as usize);
+    for y in 0..h as usize {
+        px.extend_from_slice(&raw[y * stride..y * stride + w as usize]);
+    }
+    GrayImage { w, h, px }
+}
+
+fn render(doc: &PdfDocument, page: u32, w: u32) -> Result<GrayImage> {
+    let t = Instant::now();
+    let p = doc.pages().get(page as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
+    let cfg = PdfRenderConfig::new()
+        .set_target_width(w as Pixels)
+        .set_format(PdfBitmapFormat::Gray)
+        .use_grayscale_rendering(true)
+        .render_form_data(false)
+        .render_annotations(true);
+    let bmp = p.render_with_config(&cfg).map_err(|e| anyhow!("{e:?}"))?;
+    let img = gray_from_bitmap(&bmp);
+    log::debug!("render p{page} {}x{} em {:?}", img.w, img.h, t.elapsed());
+    Ok(img)
+}
+
+fn render_region(doc: &PdfDocument, page: u32, region: Rect, scale: f32) -> Result<GrayImage> {
+    let p = doc.pages().get(page as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
+    let pw = (p.width().value * scale).round() as Pixels;
+    let ph = (p.height().value * scale).round() as Pixels;
+    let rw = (region.w() * scale).round().max(1.0) as Pixels;
+    let rh = (region.h() * scale).round().max(1.0) as Pixels;
+    let mut bmp = PdfBitmap::empty(rw, rh, PdfBitmapFormat::Gray).map_err(|e| anyhow!("{e:?}"))?;
+    let cfg = PdfRenderConfig::new()
+        .set_fixed_size(pw, ph)
+        .set_origin(-(region.x0 * scale).round() as Pixels, -(region.y0 * scale).round() as Pixels)
+        .use_grayscale_rendering(true)
+        .render_form_data(false);
+    p.render_into_bitmap_with_config(&mut bmp, &cfg).map_err(|e| anyhow!("{e:?}"))?;
+    Ok(gray_from_bitmap(&bmp))
+}
+
+fn is_mono_font(name: &str, fixed: bool) -> bool {
+    if fixed {
+        return true;
+    }
+    let n = name.to_ascii_lowercase();
+    ["mono", "courier", "consol", "code", "menlo", "inconsolata", "cmtt", "sfmono", "lmtt", "typewriter"]
+        .iter()
+        .any(|k| n.contains(k))
+}
+
+fn extract(doc: &PdfDocument, page: u32) -> Result<PageText> {
+    let p = doc.pages().get(page as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
+    let height = p.height().value;
+    let width = p.width().value;
+    let text = p.text().map_err(|e| anyhow!("{e:?}"))?;
+    let mut chars = Vec::with_capacity(text.len().max(0) as usize);
+    let mut font_cache: HashMap<String, bool> = HashMap::new();
+    for ch in text.chars().iter() {
+        let c = match ch.unicode_char() {
+            Some(c) => c,
+            None => continue,
+        };
+        if c.is_whitespace() {
+            chars.push(RawChar::new(' ', Rect::default(), 0.0, false));
+            continue;
+        }
+        let b = match ch.loose_bounds() {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        let r = Rect::new(b.left().value, height - b.top().value, b.right().value, height - b.bottom().value);
+        let name = ch.font_name();
+        let mono = match font_cache.get(&name) {
+            Some(m) => *m,
+            None => {
+                let m = is_mono_font(&name, ch.font_is_fixed_pitch());
+                font_cache.insert(name, m);
+                m
+            }
+        };
+        chars.push(RawChar::new(c, r, ch.scaled_font_size().value, mono));
+    }
+    // Figuras: objetos de imagem com área relevante.
+    let mut figures = Vec::new();
+    for o in p.objects().iter() {
+        if o.object_type() != PdfPageObjectType::Image {
+            continue;
+        }
+        if let Ok(q) = o.bounds() {
+            let b = q.to_rect();
+            let r = Rect::new(b.left().value, height - b.top().value, b.right().value, height - b.bottom().value);
+            if r.w() * r.h() > 0.02 * width * height {
+                figures.push(r);
+            }
+        }
+    }
+    Ok(PageText { width, height, chars, figures })
+}
