@@ -141,12 +141,22 @@ impl Store {
     fn init(conn: Connection) -> Result<Store> {
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
-        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        for (i, m) in MIGRATIONS.iter().enumerate().skip(v as usize) {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(m)?;
-            tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
-            tx.commit()?;
+        // Migração atômica: várias threads podem abrir o banco ao mesmo tempo.
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res = (|| -> Result<()> {
+            let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            for (i, m) in MIGRATIONS.iter().enumerate().skip(v as usize) {
+                conn.execute_batch(m)?;
+                conn.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
+            }
+            Ok(())
+        })();
+        match res {
+            Ok(()) => conn.execute_batch("COMMIT")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(e);
+            }
         }
         Ok(Store { conn })
     }
@@ -458,6 +468,15 @@ impl Store {
         })
     }
 
+    /// Livros com segmentos de texto ainda sem tradução (mais antigos primeiro).
+    pub fn books_with_untranslated(&self) -> Result<Vec<i64>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT b.id FROM books b WHERE EXISTS (SELECT 1 FROM segments s WHERE s.book_id = b.id AND s.text_pt IS NULL AND s.kind = 'text') ORDER BY b.added_at, b.id",
+        )?;
+        let v = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+        Ok(v)
+    }
+
     /// Ocorrências de uma palavra no livro (FTS5), excluindo um segmento.
     pub fn occurrences(&self, book: i64, word: &str, exclude: i64, limit: usize) -> Result<Vec<SegRow>> {
         let w: String = word.chars().filter(|c| c.is_alphanumeric() || *c == '\'').collect();
@@ -494,6 +513,19 @@ mod tests {
 
     fn book(s: &Store, pages: usize) -> i64 {
         s.add_book("abc", "content://x", "Livro", &vec![(595.0, 842.0); pages]).unwrap().0
+    }
+
+    #[test]
+    fn concurrent_open_migrates_once() {
+        let p = std::env::temp_dir().join(format!("leitor-mig-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let hs: Vec<_> = (0..6).map(|_| {
+            let p = p.clone();
+            std::thread::spawn(move || Store::open(&p).map(|_| ()))
+        }).collect();
+        for h in hs {
+            h.join().unwrap().unwrap();
+        }
     }
 
     #[test]

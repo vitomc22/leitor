@@ -1,0 +1,8 @@
+[package]
+name = "ui-logic"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+core-text.workspace = true
+fontdue = "0.9"

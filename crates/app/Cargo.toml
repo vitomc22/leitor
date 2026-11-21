@@ -1,0 +1,46 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "leitor"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "leitor"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["ocr"]
+ocr = ["dep:ocr"]
+desktop = ["slint/backend-winit", "dep:env_logger"]
+
+[dependencies]
+ui-logic.workspace = true
+anyhow.workspace = true
+log.workspace = true
+core-text.workspace = true
+core-pdf.workspace = true
+store.workspace = true
+translate.workspace = true
+lexicon.workspace = true
+image-fx.workspace = true
+ocr = { workspace = true, optional = true }
+fontdue = "0.9"
+sha2 = "0.10"
+serde_json = "1"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+ndk = "0.9"
+android_logger = "0.15"
+jni = "0.21"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger = { version = "0.11", default-features = false, optional = true }
+
+[build-dependencies]
+slint-build = "1.19"
