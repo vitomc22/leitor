@@ -11,3 +11,4 @@ pdfium-render = { version = "0.9", default-features = false, features = ["pdfium
 
 [dev-dependencies]
 serde_json = "1"
+png = "0.18"

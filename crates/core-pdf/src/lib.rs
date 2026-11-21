@@ -194,17 +194,17 @@ fn open_doc(pdfium: &'static Pdfium, file: File) -> Result<(PdfDocument<'static>
     Ok((doc, DocInfo { page_count: n, title, sizes }))
 }
 
+/// O pdfium não renderiza em bitmaps `Gray`; renderizamos em BGRx com a flag
+/// de escala de cinza (B=G=R) e extraímos um canal.
 fn gray_from_bitmap(bmp: &PdfBitmap) -> GrayImage {
     let w = bmp.width() as u32;
     let h = bmp.height() as u32;
     let raw = bmp.as_raw_bytes();
     let stride = if h > 0 { raw.len() / h as usize } else { 0 };
-    if stride == w as usize {
-        return GrayImage { w, h, px: raw };
-    }
     let mut px = Vec::with_capacity((w * h) as usize);
     for y in 0..h as usize {
-        px.extend_from_slice(&raw[y * stride..y * stride + w as usize]);
+        let row = &raw[y * stride..y * stride + w as usize * 4];
+        px.extend(row.chunks_exact(4).map(|p| p[1]));
     }
     GrayImage { w, h, px }
 }
@@ -214,7 +214,7 @@ fn render(doc: &PdfDocument, page: u32, w: u32) -> Result<GrayImage> {
     let p = doc.pages().get(page as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
     let cfg = PdfRenderConfig::new()
         .set_target_width(w as Pixels)
-        .set_format(PdfBitmapFormat::Gray)
+        .set_format(PdfBitmapFormat::BGRx)
         .use_grayscale_rendering(true)
         .render_form_data(false)
         .render_annotations(true);
@@ -230,12 +230,15 @@ fn render_region(doc: &PdfDocument, page: u32, region: Rect, scale: f32) -> Resu
     let ph = (p.height().value * scale).round() as Pixels;
     let rw = (region.w() * scale).round().max(1.0) as Pixels;
     let rh = (region.h() * scale).round().max(1.0) as Pixels;
-    let mut bmp = PdfBitmap::empty(rw, rh, PdfBitmapFormat::Gray).map_err(|e| anyhow!("{e:?}"))?;
+    let mut bmp = PdfBitmap::empty(rw, rh, PdfBitmapFormat::BGRx).map_err(|e| anyhow!("{e:?}"))?;
+    // O caminho "com form data" usa FPDF_RenderPageBitmap, que respeita a
+    // origem negativa (o caminho com matriz ignora `set_origin`).
     let cfg = PdfRenderConfig::new()
         .set_fixed_size(pw, ph)
         .set_origin(-(region.x0 * scale).round() as Pixels, -(region.y0 * scale).round() as Pixels)
         .use_grayscale_rendering(true)
-        .render_form_data(false);
+        .render_form_data(true)
+        .set_clear_color(PdfColor::WHITE);
     p.render_into_bitmap_with_config(&mut bmp, &cfg).map_err(|e| anyhow!("{e:?}"))?;
     Ok(gray_from_bitmap(&bmp))
 }

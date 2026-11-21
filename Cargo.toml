@@ -1,11 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/core-text", "crates/core-pdf", "crates/store", "crates/translate"]
+members = ["crates/core-text", "crates/core-pdf", "crates/store", "crates/translate", "crates/image-fx", "crates/lexicon", "tools/lexicon-builder", "crates/ocr"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
 
 [workspace.dependencies]
 core-text = { path = "crates/core-text" }

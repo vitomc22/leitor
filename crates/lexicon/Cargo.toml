@@ -1,0 +1,8 @@
+[package]
+name = "lexicon"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+anyhow.workspace = true

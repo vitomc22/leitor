@@ -226,7 +226,34 @@ fn render_region_matches_full_render() {
             diff += (a - b).unsigned_abs() as u64;
         }
     }
+    let dark = part.px.iter().filter(|&&p| p < 128).count();
+    assert!(dark > 500, "região renderizada em branco");
     let mean = diff as f64 / (part.w * part.h) as f64;
     assert!(mean < 4.0, "diferença média {mean}");
     engine().close(id);
+}
+
+#[test]
+fn golden_render() {
+    let (id, _) = open("one_column.pdf");
+    let img = engine().render(id, 0, 400).unwrap();
+    engine().close(id);
+    let dark = img.px.iter().filter(|&&p| p < 128).count();
+    assert!(dark > 2000, "página renderizada em branco");
+    let p = root().join("testdata/golden/render_one_column_p1.png");
+    if std::env::var("UPDATE_GOLDEN").is_ok() || !p.exists() {
+        let mut e = png::Encoder::new(File::create(&p).unwrap(), img.w, img.h);
+        e.set_color(png::ColorType::Grayscale);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&img.px).unwrap();
+        return;
+    }
+    let d = png::Decoder::new(std::io::BufReader::new(File::open(&p).unwrap()));
+    let mut r = d.read_info().unwrap();
+    let mut buf = vec![0; r.output_buffer_size().unwrap()];
+    let info = r.next_frame(&mut buf).unwrap();
+    assert_eq!((info.width, info.height), (img.w, img.h));
+    let diff: u64 = img.px.iter().zip(&buf).map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64).sum();
+    let mean = diff as f64 / img.px.len() as f64;
+    assert!(mean < 1.5, "render difere do golden: média {mean}");
 }

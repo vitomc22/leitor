@@ -1,0 +1,15 @@
+[package]
+name = "ocr"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+core-text.workspace = true
+ocrs = { version = "0.14", default-features = false, features = ["onnx"] }
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-imageproc = "0.28"
+
+[dev-dependencies]
+core-pdf.workspace = true
+image-fx.workspace = true
