@@ -6,6 +6,16 @@ use anyhow::Result;
 pub use crate::android::jni::{bench_arg, pick_book, service};
 
 #[cfg(target_os = "android")]
+pub fn add_arg() -> Option<String> {
+    crate::android::jni::intent_extra("add")
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn add_arg() -> Option<String> {
+    std::env::var("LEITOR_ADD").ok()
+}
+
+#[cfg(target_os = "android")]
 pub fn open_uri(uri: &str) -> Result<std::fs::File> {
     if let Some(p) = uri.strip_prefix("file://") {
         return Ok(std::fs::File::open(p)?);

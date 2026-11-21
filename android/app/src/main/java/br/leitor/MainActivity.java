@@ -111,9 +111,10 @@ public class MainActivity extends NativeActivity {
         return f == null ? null : f.getAbsolutePath();
     }
 
-    public String benchArg() {
+    /** Extras de teste (bench, add) passados com am start --es. */
+    public String extra(String key) {
         Intent i = getIntent();
-        return i == null ? null : i.getStringExtra("bench");
+        return i == null ? null : i.getStringExtra(key);
     }
 
     @Override protected void onDestroy() {

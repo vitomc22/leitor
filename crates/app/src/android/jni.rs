@@ -91,8 +91,13 @@ pub fn external_dir() -> Option<String> {
 }
 
 pub fn bench_arg() -> Option<String> {
+    intent_extra("bench")
+}
+
+pub fn intent_extra(key: &str) -> Option<String> {
     with_env(|env, act| {
-        let o = env.call_method(act, "benchArg", "()Ljava/lang/String;", &[])?.l()?;
+        let k = env.new_string(key)?;
+        let o = env.call_method(act, "extra", "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&k)])?.l()?;
         if o.is_null() {
             return Ok(None);
         }

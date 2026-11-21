@@ -28,7 +28,9 @@ pub fn device_params() -> (usize, usize, bool) {
         .unwrap_or(3_000_000);
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let budget = (64 * 1024 * 1024).min((ram_kb as usize * 1024) / 24);
-    let threads = if ram_kb < 3 * 1024 * 1024 { (cores / 2).max(1) } else { (cores / 2).max(2) };
+    // Medido no RK3562: cada worker do Bergamot (caminho ruy/ARM) custa ~200 MB,
+    // então com < 4 GB usamos 1 worker para ficar no orçamento de 300 MB.
+    let threads = if ram_kb < 4 * 1024 * 1024 { 1 } else { (cores / 2).max(1) };
     let low_ram = ram_kb < 1_600_000;
     (budget, threads, low_ram)
 }
@@ -69,6 +71,14 @@ pub fn start(paths: Paths, dpr: f32, assets: impl FnOnce(&Paths) -> anyhow::Resu
     }
     let ui = AppWindow::new()?;
     controller::install(&ui, sh.clone(), renderer, dpr)?;
+    // Teste: adiciona e abre um PDF por caminho (am start --es add <caminho>).
+    if let Some(path) = host::add_arg() {
+        use std::os::fd::IntoRawFd;
+        match std::fs::File::open(&path) {
+            Ok(f) => events::post(events::SysMsg::BookPicked { fd: f.into_raw_fd(), uri: format!("file://{path}"), name: path.rsplit('/').next().unwrap_or("").into() }),
+            Err(e) => log::error!("add {path}: {e}"),
+        }
+    }
     if let Some(arg) = bench {
         bench::spawn(sh.clone(), arg);
     }

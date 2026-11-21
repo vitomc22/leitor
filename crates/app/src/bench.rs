@@ -128,7 +128,8 @@ fn run(sh: &Arc<Shared>, _arg: &str) -> anyhow::Result<Value> {
     let paras: Vec<String> = text.lines().filter(|l| !l.trim().is_empty()).take(40).map(String::from).collect();
     let words: usize = paras.iter().map(|p| p.split_whitespace().count()).sum();
     let mut tr = serde_json::Map::new();
-    for threads in [1usize, sh.translate_threads.max(2)] {
+    out.insert("hwm_before_translation_kb".into(), json!(mem_kb("VmHWM:")));
+    for threads in [1usize, 2] {
         let t = Instant::now();
         let b = translate::bergamot::Bergamot::load(&sh.paths.model, threads)?;
         let load = t.elapsed().as_secs_f64() * 1000.0;
@@ -137,13 +138,14 @@ fn run(sh: &Arc<Shared>, _arg: &str) -> anyhow::Result<Value> {
         let s = t.elapsed().as_secs_f64();
         tr.insert(
             format!("threads_{threads}"),
-            json!({"load_ms": load, "words": words, "secs": s, "words_per_s": words as f64 / s, "rss_kb": mem_kb("VmRSS:"), "sample_pt": r.first()}),
+            json!({"load_ms": load, "words": words, "secs": s, "words_per_s": words as f64 / s, "rss_kb": mem_kb("VmRSS:"), "hwm_kb": mem_kb("VmHWM:"), "sample_pt": r.first()}),
         );
         drop(b);
     }
     out.insert("translation".into(), Value::Object(tr));
     out.insert("hwm_after_translation_kb".into(), json!(mem_kb("VmHWM:")));
 
+    // Leitura (sem tradutor carregado): RSS atual é o que vale.
     // UI: abre o livro e vira páginas medindo quadros e tempo de render.
     let path = dir.join("big_800.pdf");
     let uri = format!("file://{}", path.display());

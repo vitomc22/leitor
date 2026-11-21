@@ -485,7 +485,7 @@ impl Store {
         }
         let q = format!("\"{}\"", w.replace('"', ""));
         let mut st = self.conn.prepare_cached(&format!(
-            "SELECT {} FROM segments WHERE id IN (SELECT rowid FROM seg_fts WHERE seg_fts MATCH ?1)
+            "SELECT {} FROM segments WHERE id IN (SELECT rowid FROM seg_fts WHERE seg_fts MATCH ?1 LIMIT 300)
              AND book_id = ?2 AND id != ?3 AND kind = 'text' ORDER BY length(text_en) LIMIT ?4",
             Self::SEG_COLS.split(", ").map(|c| format!("segments.{c}")).collect::<Vec<_>>().join(", ")
         ))?;

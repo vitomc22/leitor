@@ -26,6 +26,7 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
         c.definition = "O dicionário ainda está sendo preparado; tente de novo em instantes.".into();
         return c;
     };
+    let t0 = std::time::Instant::now();
     let look = match phrase {
         Some(ws) => lex.lookup_phrase(ws).ok().flatten(),
         None => lex.lookup(word).ok(),
@@ -70,6 +71,7 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
     c.examples = look.examples.clone();
     let key = if phrase.is_some() { c.word.clone() } else { e.lemma.clone() };
     let first = key.split_whitespace().next().unwrap_or(&key).to_string();
+    let t1 = t0.elapsed();
     let mut occ = store.occurrences(book, &c.word, seg.map(|s| s.id).unwrap_or(0), 3).unwrap_or_default();
     if occ.len() < 3 && first.to_lowercase() != c.word.to_lowercase() {
         for o in store.occurrences(book, &first, seg.map(|s| s.id).unwrap_or(0), 3).unwrap_or_default() {
@@ -78,6 +80,7 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
             }
         }
     }
+    log::debug!("cartão: dicionário {:?}, ocorrências {:?}", t1, t0.elapsed() - t1);
     c.occurrences = occ.into_iter().map(|o| (o.text_en, o.text_pt.unwrap_or_else(|| PENDING.into()))).collect();
     c
 }

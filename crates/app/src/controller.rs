@@ -163,6 +163,9 @@ pub struct Ctl {
     t0: Instant,
     timer: slint::Timer,
     drag: DragMode,
+    /// Toque longo: ponto inicial e se o dedo já se moveu de verdade.
+    long_at: Option<(f32, f32, bool)>,
+    handles: bool,
     toast_timer: slint::Timer,
     pub dpr: f32,
     pub last_render_ms: f64,
@@ -203,6 +206,8 @@ pub fn install(ui: &AppWindow, sh: Arc<Shared>, renderer: Renderer, dpr: f32) ->
         t0: Instant::now(),
         timer: slint::Timer::default(),
         drag: DragMode::None,
+        long_at: None,
+        handles: false,
         toast_timer: slint::Timer::default(),
         dpr,
         last_render_ms: 0.0,
@@ -685,6 +690,13 @@ impl Ctl {
         }
         ui.set_page_image(Image::from_rgba8(o.rgba));
         self.place_image();
+        if self.mode == 0 {
+            let c = self.view.crop;
+            log::info!(
+                "VIEW page={} crop={},{},{},{} scale={} pan={},{} dpr={} render_ms={:.0}",
+                self.page, c.x0, c.y0, c.x1, c.y1, self.view.scale(), self.view.pan_x, self.view.pan_y, self.dpr, o.ms
+            );
+        }
         self.update_highlights();
     }
 
@@ -759,6 +771,7 @@ impl Ctl {
             // Destaque da palavra tocada é feito em select_word.
         }
         ui.set_highlights(ModelRc::new(VecModel::from(boxes)));
+        let ha = if self.handles { ha } else { None };
         ui.set_show_handles(ha.is_some());
         if let (Some(a), Some(b)) = (ha, hb) {
             ui.set_handle_a(a);
@@ -872,16 +885,26 @@ impl Ctl {
             Gesture::Tap { x, y } => self.tap(x, y),
             Gesture::LongPress { x, y } => self.long_press(x, y),
             Gesture::LongMove { x, y } => {
-                if let (Some((a, _)), Some(i)) = (self.sel, self.word_at(x, y - 30.0)) {
-                    self.sel = Some((a.min(i), a.max(i)));
+                let Some((lx, ly, moved)) = self.long_at else { return };
+                if !moved && (x - lx).hypot(y - ly) < 24.0 {
+                    return;
+                }
+                self.long_at = Some((lx, ly, true));
+                // Estende a seleção a partir da palavra inicial até o dedo.
+                if let (Some(i0), Some(i)) = (self.word_at(lx, ly), self.word_at(x, y - 30.0)) {
+                    self.sel = Some((i0.min(i), i0.max(i)));
                     self.update_highlights();
                 }
                 self.show_magnifier(x, y);
             }
             Gesture::LongEnd { .. } => {
                 self.hide_magnifier();
-                if let Some((a, b)) = self.sel {
-                    self.selection_card(a, b);
+                let moved = self.long_at.map(|l| l.2).unwrap_or(false);
+                self.long_at = None;
+                if moved {
+                    if let Some((a, b)) = self.sel {
+                        self.selection_card(a, b);
+                    }
                 }
             }
             Gesture::DragStart { x0, y0 } => {
@@ -960,12 +983,14 @@ impl Ctl {
         match self.word_at(x, y) {
             Some(i) => {
                 if self.mode == 2 {
+                    self.handles = false;
                     let seg = self.hit[i].seg;
                     let (a, b) = self.seg_range(seg);
                     self.sel = Some((a, b));
                     self.update_highlights();
                     self.show_card(CardState::Sentence { a, b });
                 } else {
+                    self.handles = false;
                     self.sel = Some((i, i));
                     self.update_highlights();
                     let w = self.word_text(i);
@@ -989,6 +1014,8 @@ impl Ctl {
 
     fn long_press(&mut self, x: f32, y: f32) {
         let Some(i) = self.word_at(x, y) else { return };
+        self.long_at = Some((x, y, false));
+        self.handles = true;
         let (a, b) = self.seg_range(self.hit[i].seg);
         self.sel = Some((a, b));
         self.update_highlights();
@@ -1083,6 +1110,40 @@ impl Ctl {
     }
 
     fn show_card(&mut self, c: CardState) {
+        let t = Instant::now();
+        self.show_card_inner(c);
+        self.keep_selection_visible();
+        log::info!("CARD_MS {:.1}", t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    /// O cartão ocupa a metade de baixo: rola para a seleção ficar acima dele.
+    fn keep_selection_visible(&mut self) {
+        let Some((a, b)) = self.sel else { return };
+        if self.card == CardState::None || b >= self.hit.len() {
+            return;
+        }
+        let (_, vh) = self.view_size();
+        let total_h = self.ui.upgrade().map(|u| u.window().size().to_logical(u.window().scale_factor()).height).unwrap_or(vh);
+        let card_top = total_h * 0.5 - 12.0;
+        let top = self.to_screen(&self.hit[a].rect).y0;
+        let bottom = self.to_screen(&self.hit[b].rect).y1;
+        if bottom <= card_top {
+            return;
+        }
+        let dy = (card_top - bottom).max(12.0 - top);
+        if self.mode == 0 {
+            self.view.pan(0.0, dy);
+        } else {
+            self.reflow_scroll += dy;
+        }
+        self.place_image();
+        self.update_highlights();
+        if self.mode == 0 && self.view.zoom > 1.0 {
+            self.request_render();
+        }
+    }
+
+    fn show_card_inner(&mut self, c: CardState) {
         let Some(ui) = self.ui.upgrade() else { return };
         let Some(book) = self.book.as_ref().map(|b| b.id) else { return };
         match &c {
@@ -1099,6 +1160,7 @@ impl Ctl {
                 }
                 let refs: Option<Vec<&str>> = phrase.as_ref().map(|p| p.iter().map(|s| s.as_str()).collect());
                 self.lex();
+                log::info!("CARD word={word}");
                 let wc = crate::cards::word_card(self.lex.as_ref(), &self.store, book, word, refs.as_deref(), segrow.as_ref());
                 ui.set_card_word(wc.word.into());
                 ui.set_card_pos_line(wc.pos_line.into());

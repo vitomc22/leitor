@@ -10,15 +10,18 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 int main(int argc, char **argv) {
   if (argc < 4) { fprintf(stderr, "uso: %s dir workers texto\n", argv[0]); return 2; }
   const char *d = argv[1];
+  const char *ws = getenv("WS") ? getenv("WS") : "128";
+  const char *mb = getenv("MB") ? getenv("MB") : "1024";
+  const char *gp = getenv("GP") ? getenv("GP") : "int8shiftAlphaAll";
   char cfg[4096];
   snprintf(cfg, sizeof cfg,
            "models: [%s/model.enpt.intgemm.alphas.bin]\n"
            "vocabs: [%s/vocab.enpt.spm, %s/vocab.enpt.spm]\n"
            "shortlist: [%s/lex.50.50.enpt.s2t.bin, false]\n"
            "beam-size: 1\nnormalize: 1.0\nword-penalty: 0\nmax-length-break: 128\n"
-           "mini-batch-words: 1024\nworkspace: 128\nmax-length-factor: 2.0\nskip-cost: true\n"
-           "cpu-threads: 0\nquiet: true\nquiet-translation: true\ngemm-precision: int8shiftAlphaAll\n",
-           d, d, d, d);
+           "mini-batch-words: %s\nworkspace: %s\nmax-length-factor: 2.0\nskip-cost: true\n"
+           "cpu-threads: 0\nquiet: true\nquiet-translation: true\ngemm-precision: %s\n",
+           d, d, d, d, mb, ws, gp);
   double t0 = now();
   char *err = NULL;
   bt_engine *e = bt_new(cfg, atoi(argv[2]), &err);
@@ -38,7 +41,9 @@ int main(int argc, char **argv) {
   if (bt_translate(e, (const char *const *)lines, n, out, &err)) { fprintf(stderr, "translate: %s\n", err); return 1; }
   double t3 = now();
   for (size_t i = 0; i < n && i < 3; i++) printf("EN: %s\nPT: %s\n\n", lines[i], out[i]);
-  printf("{\"load_ms\":%.0f,\"paragraphs\":%zu,\"words\":%ld,\"translate_ms\":%.0f,\"words_per_s\":%.1f}\n",
+  long hwm = 0; { FILE *st = fopen("/proc/self/status", "r"); char l[256]; while (st && fgets(l, sizeof l, st)) if (!strncmp(l, "VmHWM:", 6)) hwm = atol(l + 6); if (st) fclose(st); }
+  printf("{\"hwm_kb\":%ld,", hwm);
+  printf("\"load_ms\":%.0f,\"paragraphs\":%zu,\"words\":%ld,\"translate_ms\":%.0f,\"words_per_s\":%.1f}\n",
          (t1 - t0) * 1e3, n, words, (t3 - t2) * 1e3, words / (t3 - t2));
   for (size_t i = 0; i < n; i++) bt_free_string(out[i]);
   bt_free(e);

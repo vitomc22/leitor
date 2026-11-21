@@ -260,6 +260,11 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
             v => v.first().copied(),
         };
         let Some(book) = book else {
+            // Sem trabalho: libera os ~200 MB do tradutor.
+            if engine.is_some() {
+                engine = None;
+                log::info!("tradutor descarregado (sem trabalho)");
+            }
             if service_state != 0 {
                 crate::host::service("", 0, 0);
                 service_state = 0;

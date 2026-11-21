@@ -235,8 +235,19 @@ impl Lexicon {
         for (id, l, p) in self.lemmas(&q)? {
             entries.push(self.entry(id, l, p)?);
         }
-        // Entradas com tradução/definição primeiro; ordem estável.
-        entries.sort_by_key(|e| (e.translations.is_empty() && e.defs_pt.is_empty(), e.glosses_en.is_empty()));
+        // Ordem: lema idêntico com tradução > flexão com tradução > idêntico sem
+        // tradução > resto ("she" não deve virar "forma de herself").
+        let ql = q.to_lowercase();
+        entries.sort_by_key(|e| {
+            let info = !e.translations.is_empty() || !e.defs_pt.is_empty();
+            let exact = e.lemma.to_lowercase() == ql;
+            match (exact, info) {
+                (true, true) => 0,
+                (false, true) => 1,
+                (true, false) => 2,
+                (false, false) => 3 + e.glosses_en.is_empty() as u8,
+            }
+        });
         let examples = match entries.first() {
             Some(e) => self.examples(&e.lemma.to_lowercase(), 3)?,
             None => Vec::new(),
@@ -288,9 +299,9 @@ mod tests {
         c.execute_batch(SCHEMA).unwrap();
         c.execute_batch(INDEXES).unwrap();
         c.execute_batch(
-            "INSERT INTO lemma VALUES (1,'run','verb'),(2,'run','noun'),(3,'look up','verb'),(4,'look','verb'),(5,'city','noun');
-             INSERT INTO form VALUES ('ran',1),('running',1),('runs',1),('runs',2),('looked',4);
-             INSERT INTO trans VALUES (1,0,'correr'),(1,1,'executar'),(2,0,'corrida'),(3,0,'procurar');
+            "INSERT INTO lemma VALUES (1,'run','verb'),(2,'run','noun'),(3,'look up','verb'),(4,'look','verb'),(5,'city','noun'),(6,'ran','noun'),(7,'herself','pron'),(8,'she','pron');
+             INSERT INTO form VALUES ('ran',1),('running',1),('runs',1),('runs',2),('looked',4),('she',7);
+             INSERT INTO trans VALUES (1,0,'correr'),(1,1,'executar'),(2,0,'corrida'),(3,0,'procurar'),(7,0,'ela mesma'),(8,0,'ela');
              INSERT INTO sense VALUES (1,0,'mover-se rapidamente',NULL),(1,1,NULL,'To move swiftly.'),(2,0,NULL,'Act of running.');
              INSERT INTO mwe VALUES ('look up',3);
              INSERT INTO example VALUES (1,'I run every day.','Eu corro todo dia.'),(2,'Run!','Corra!');
@@ -314,6 +325,14 @@ mod tests {
         assert_eq!(r.entries[0].translations, ["correr", "executar"]);
         assert_eq!(r.entries[0].defs_pt, ["mover-se rapidamente"]);
         assert_eq!(r.examples[0].0, "Run!");
+    }
+
+    #[test]
+    fn exact_lemma_with_translation_wins() {
+        let l = fixture();
+        assert_eq!(l.lookup("She").unwrap().entries[0].lemma, "she");
+        // "ran" (substantivo sem tradução) perde para a flexão de "run".
+        assert_eq!(l.lookup("ran").unwrap().entries[0].lemma, "run");
     }
 
     #[test]
