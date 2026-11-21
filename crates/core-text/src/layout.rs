@@ -47,6 +47,7 @@ struct Line {
 
 /// Monta segmentos de uma página.
 pub fn layout_page(words: Vec<Word>, figures: &[Rect], opts: &LayoutOpts) -> Vec<Segment> {
+    let words = merge_drop_caps(words);
     // Palavras dentro de figuras viram parte da figura.
     let mut fig_words: Vec<Vec<Word>> = vec![Vec::new(); figures.len()];
     let mut free = Vec::with_capacity(words.len());
@@ -233,18 +234,24 @@ fn xycut(items: &[usize], rects: &[Rect], med: f32, out: &mut Vec<Vec<usize>>, d
 fn build_lines(mut words: Vec<Word>) -> Vec<Line> {
     words.sort_by(|a, b| cmp_f(a.bbox.cy(), b.bbox.cy()));
     let mut lines: Vec<Line> = Vec::new();
+    // Faixa típica de cada linha (média de centro e altura), para que um
+    // elemento alto não faça a linha "engolir" as vizinhas.
+    let mut bands: Vec<(f32, f32, f32)> = Vec::new(); // (soma cy, soma h, n)
     for w in words {
         let h = w.bbox.h().max(1.0);
-        if let Some(l) = lines.last_mut() {
-            let lh = l.bbox.h().max(1.0);
-            let ov = w.bbox.y1.min(l.bbox.y1) - w.bbox.y0.max(l.bbox.y0);
+        if let (Some(l), Some(b)) = (lines.last_mut(), bands.last_mut()) {
+            let (cy, lh) = (b.0 / b.2, b.1 / b.2);
+            let (y0, y1) = (cy - lh / 2.0, cy + lh / 2.0);
+            let ov = w.bbox.y1.min(y1) - w.bbox.y0.max(y0);
             if ov > 0.5 * h.min(lh) {
                 l.bbox = l.bbox.union(&w.bbox);
                 l.size = l.size.max(w.size);
                 l.words.push(w);
+                *b = (b.0 + l.words.last().unwrap().bbox.cy(), b.1 + h, b.2 + 1.0);
                 continue;
             }
         }
+        bands.push((w.bbox.cy(), h, 1.0));
         lines.push(Line {
             bbox: w.bbox,
             size: w.size,
@@ -255,6 +262,53 @@ fn build_lines(mut words: Vec<Word>) -> Vec<Line> {
         l.words.sort_by(|a, b| cmp_f(a.bbox.x0, b.bbox.x0));
     }
     lines
+}
+
+/// Letra capitular: 1–2 letras com altura ≥ 2× a mediana, encostada à esquerda
+/// da primeira linha de um parágrafo. É juntada à palavra seguinte ("M" + "r." →
+/// "Mr."), mantendo as duas caixas para o hit-test.
+fn merge_drop_caps(mut words: Vec<Word>) -> Vec<Word> {
+    let mut hs: Vec<f32> = words.iter().map(|w| w.bbox.h()).collect();
+    let med = median(&mut hs).max(1.0);
+    let mut i = 0;
+    while i < words.len() {
+        let cap = &words[i];
+        let letters = cap.text.chars().filter(|c| c.is_alphabetic()).count();
+        let is_cap = cap.bbox.h() >= 2.0 * med && (1..=2).contains(&letters) && cap.text.chars().count() <= 3;
+        if !is_cap {
+            i += 1;
+            continue;
+        }
+        let cb = cap.bbox;
+        // Palavra mais à esquerda da primeira linha ao lado da capitular.
+        let best = words
+            .iter()
+            .enumerate()
+            .filter(|(j, w)| {
+                *j != i
+                    && w.bbox.h() < 2.0 * med
+                    && w.bbox.x0 >= cb.x1 - 0.5 * med
+                    && w.bbox.x0 - cb.x1 < 2.5 * med
+                    && w.bbox.cy() >= cb.y0 - 0.5 * med
+                    && w.bbox.cy() <= cb.y0 + 1.5 * med
+            })
+            .min_by(|a, b| cmp_f(a.1.bbox.x0, b.1.bbox.x0))
+            .map(|(j, _)| j);
+        match best {
+            Some(j) => {
+                let cap = words.remove(i);
+                let j = if j > i { j - 1 } else { j };
+                let w = &mut words[j];
+                w.text = format!("{}{}", cap.text, w.text);
+                let mut boxes = vec![cap.bbox];
+                boxes.extend(w.boxes.iter().copied());
+                w.boxes = boxes;
+                // A caixa da palavra continua a da linha (não a da capitular).
+            }
+            None => i += 1,
+        }
+    }
+    words
 }
 
 fn ends_sentence(w: &Word) -> bool {
@@ -481,6 +535,41 @@ mod tests {
         let s = layout_page(w, &[], &LayoutOpts::default());
         assert_eq!(s.len(), 2);
         assert_ne!(s[0].para, s[1].para);
+    }
+
+    #[test]
+    fn drop_cap_joins_word_and_keeps_line_order() {
+        // "M" capitular de 3 linhas de altura à esquerda do parágrafo.
+        let mut c = vec![crate::words::RawChar::new('M', Rect::new(0.0, 0.0, 30.0, 34.0), 40.0, false)];
+        c.push(crate::words::RawChar::new(' ', Rect::default(), 0.0, false));
+        for (t, y) in [
+            ("r. Jones, of the Manor Farm, had locked", 0.0),
+            ("the hen-houses for the night, but was", 12.0),
+            ("too drunk to remember to shut the holes.", 24.0),
+        ] {
+            c.extend(line_chars(t, 34.0, y, 10.0));
+            c.push(crate::words::RawChar::new(' ', Rect::default(), 0.0, false));
+        }
+        let s = layout_page(build_words(&c), &[], &LayoutOpts::default());
+        let all: Vec<&str> = s.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(
+            all.join(" "),
+            "Mr. Jones, of the Manor Farm, had locked the hen-houses for the night, but was too drunk to remember to shut the holes."
+        );
+        // O toque na capitular encontra "Mr." (duas caixas para a mesma palavra).
+        let mr: Vec<_> = s[0].spans.iter().filter(|sp| sp.start == 0).collect();
+        assert_eq!(mr.len(), 2);
+    }
+
+    #[test]
+    fn tall_inline_element_does_not_merge_lines() {
+        let mut w = page(&[("first line here", 20.0, 0.0), ("second line here", 20.0, 12.0)]);
+        // Elemento alto (ex.: fórmula) só na primeira linha.
+        w.push(Word::new("X", Rect::new(200.0, -2.0, 210.0, 22.0), 10.0));
+        let lines = build_lines(w);
+        assert!(lines
+            .iter()
+            .any(|l| l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>() == ["second", "line", "here"]));
     }
 
     #[test]

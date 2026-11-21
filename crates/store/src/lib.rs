@@ -56,6 +56,13 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO seg_fts(seg_fts, rowid, text_en) VALUES ('delete', old.id, old.text_en);
     END;
     "#,
+    // v2: origem do texto da página (pdf|ocr) e reanálise com o novo layout
+    // (capitulares). Traduções de frases idênticas são preservadas em save_page.
+    r#"
+    ALTER TABLE pages ADD COLUMN source TEXT NOT NULL DEFAULT 'pdf';
+    UPDATE pages SET text_state = 'pending' WHERE text_state = 'done' AND has_figures = 0;
+    UPDATE books SET status = 'preparing';
+    "#,
 ];
 
 pub struct Store {
@@ -352,10 +359,19 @@ impl Store {
     /// Grava a análise de uma página (substitui segmentos anteriores).
     pub fn save_page(&self, book: i64, page: u32, segs: &[Segment], needs_ocr: bool, has_figures: bool) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        // Reaproveita traduções de frases que não mudaram (reanálise).
+        let mut old: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        {
+            let mut st = tx.prepare("SELECT text_en, text_pt FROM segments WHERE book_id = ? AND page_no = ? AND text_pt IS NOT NULL")?;
+            for r in st.query_map(params![book, page as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+                let (en, pt) = r?;
+                old.insert(en, pt);
+            }
+        }
         tx.execute("DELETE FROM segments WHERE book_id = ? AND page_no = ?", params![book, page as i64])?;
         {
             let mut st = tx.prepare(
-                "INSERT INTO segments(book_id, page_no, idx, para, kind, text_en, bbox, bboxes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO segments(book_id, page_no, idx, para, kind, text_en, bbox, bboxes, text_pt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )?;
             for (i, s) in segs.iter().enumerate() {
                 st.execute(params![
@@ -366,7 +382,8 @@ impl Store {
                     s.kind.as_str(),
                     s.text,
                     rect_blob(&s.bbox),
-                    blob::encode(&s.spans)
+                    blob::encode(&s.spans),
+                    old.get(&s.text)
                 ])?;
             }
         }
@@ -581,6 +598,25 @@ mod tests {
         for h in hs {
             h.join().unwrap().unwrap();
         }
+    }
+
+    #[test]
+    fn reanalysis_keeps_unchanged_translations() {
+        let s = Store::open_memory().unwrap();
+        let b = book(&s, 1);
+        s.save_page(b, 0, &[seg("Same sentence.", 0), seg("r.", 1)], false, false).unwrap();
+        let ids: Vec<(i64, String)> = s
+            .page_segments(b, 0)
+            .unwrap()
+            .iter()
+            .map(|x| (x.id, format!("pt:{}", x.text_en)))
+            .collect();
+        s.set_translations(&ids).unwrap();
+        s.save_page(b, 0, &[seg("Same sentence.", 0), seg("Mr. Jones.", 1)], false, false)
+            .unwrap();
+        let v = s.page_segments(b, 0).unwrap();
+        assert_eq!(v[0].text_pt.as_deref(), Some("pt:Same sentence."));
+        assert_eq!(v[1].text_pt, None);
     }
 
     #[test]
