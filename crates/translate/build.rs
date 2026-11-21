@@ -6,12 +6,17 @@ fn main() {
         return;
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let deps = std::env::var("LEITOR_DEPS").map(PathBuf::from).unwrap_or_else(|_| manifest.join("../../../leitor-deps"));
+    let deps = std::env::var("LEITOR_DEPS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| manifest.join("../../../leitor-deps"));
     let target = std::env::var("TARGET").unwrap();
     let flavor = if target.contains("android") { "android" } else { "host" };
     let lib = deps.join("out").join(flavor).join("lib");
     if !lib.join("libbergamot_shim.so").exists() {
-        panic!("libbergamot_shim.so não encontrada em {}; rode tools/build-bergamot.sh {flavor}", lib.display());
+        panic!(
+            "libbergamot_shim.so não encontrada em {}; rode tools/build-bergamot.sh {flavor}",
+            lib.display()
+        );
     }
     println!("cargo:rustc-link-search=native={}", lib.display());
     println!("cargo:rustc-link-lib=dylib=bergamot_shim");

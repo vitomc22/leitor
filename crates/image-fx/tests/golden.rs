@@ -65,7 +65,10 @@ fn check(name: &str, w: usize, h: usize, px: &[u8]) {
         }
     }
     let mean = sum as f64 / px.len() as f64;
-    assert!(mean <= 1.0 && big * 200 <= px.len(), "{name}: média {mean:.2}, pixels muito diferentes {big}");
+    assert!(
+        mean <= 1.0 && big * 200 <= px.len(),
+        "{name}: média {mean:.2}, pixels muito diferentes {big}"
+    );
 }
 
 #[test]
@@ -74,9 +77,29 @@ fn golden_filters() {
     let src = synthetic(w, h);
     check("fx_input", w, h, &src);
     for (name, fx) in [
-        ("fx_strong", Fx { contrast: Contrast::Strong, ..Fx::default() }),
-        ("fx_max_thick_whiten", Fx { contrast: Contrast::Max, thicken: true, whiten: true, ..Fx::default() }),
-        ("fx_whiten", Fx { whiten: true, ..Fx::default() }),
+        (
+            "fx_strong",
+            Fx {
+                contrast: Contrast::Strong,
+                ..Fx::default()
+            },
+        ),
+        (
+            "fx_max_thick_whiten",
+            Fx {
+                contrast: Contrast::Max,
+                thicken: true,
+                whiten: true,
+                ..Fx::default()
+            },
+        ),
+        (
+            "fx_whiten",
+            Fx {
+                whiten: true,
+                ..Fx::default()
+            },
+        ),
     ] {
         let mut px = src.clone();
         apply(&mut px, w, h, &fx);
@@ -88,7 +111,15 @@ fn golden_filters() {
 fn golden_autocrop() {
     let (w, h) = (240, 160);
     let mut px = synthetic(w, h);
-    apply(&mut px, w, h, &Fx { whiten: true, ..Fx::default() });
+    apply(
+        &mut px,
+        w,
+        h,
+        &Fx {
+            whiten: true,
+            ..Fx::default()
+        },
+    );
     let (x0, y0, x1, y1) = content_bbox(&px, w, h, 200).unwrap();
     assert!(x0 >= 25 && y0 >= 20 && x1 <= w - 25 && y1 <= h - 15, "{x0} {y0} {x1} {y1}");
     let mut crop = Vec::new();

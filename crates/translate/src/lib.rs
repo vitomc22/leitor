@@ -1,8 +1,8 @@
 //! Tradução EN→PT: motor Bergamot (via shim C) e fila de trabalho retomável.
 
-pub mod queue;
 #[cfg(feature = "bergamot")]
 pub mod bergamot;
+pub mod queue;
 
 use anyhow::Result;
 

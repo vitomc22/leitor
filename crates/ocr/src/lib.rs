@@ -15,8 +15,12 @@ impl Ocr {
     pub fn load(detection: &Path, recognition: &Path) -> Result<Ocr> {
         let det = rten::Model::load_file(detection).map_err(|e| anyhow!("modelo de detecção: {e}"))?;
         let rec = rten::Model::load_file(recognition).map_err(|e| anyhow!("modelo de reconhecimento: {e}"))?;
-        let engine = OcrEngine::new(OcrEngineParams { detection_model: Some(det), recognition_model: Some(rec), ..Default::default() })
-            .map_err(|e| anyhow!("ocrs: {e}"))?;
+        let engine = OcrEngine::new(OcrEngineParams {
+            detection_model: Some(det),
+            recognition_model: Some(rec),
+            ..Default::default()
+        })
+        .map_err(|e| anyhow!("ocrs: {e}"))?;
         Ok(Ocr { engine })
     }
 
@@ -28,7 +32,12 @@ impl Ocr {
         let lines = self.engine.find_text_lines(&input, &words);
         let rec = self.engine.recognize_text(&input, &lines).map_err(|e| anyhow!("{e}"))?;
         if std::env::var("OCR_DEBUG").is_ok() {
-            eprintln!("ocr: {} palavras, {} linhas, {} reconhecidas", words.len(), lines.len(), rec.iter().flatten().count());
+            eprintln!(
+                "ocr: {} palavras, {} linhas, {} reconhecidas",
+                words.len(),
+                lines.len(),
+                rec.iter().flatten().count()
+            );
         }
         let mut out = Vec::new();
         for line in rec.into_iter().flatten() {
@@ -74,12 +83,22 @@ mod tests {
         }
         let ocr = Ocr::load(&models.join("text-detection.onnx"), &models.join("text-recognition.onnx")).unwrap();
         let e = PdfEngine::start(Some(&root.join("../leitor-deps/pdfium-linux-x64/lib/libpdfium.so"))).unwrap();
-        let info = e.open(1, std::fs::File::open(root.join("testdata/pdfs/scanned.pdf")).unwrap()).unwrap();
+        let info = e
+            .open(1, std::fs::File::open(root.join("testdata/pdfs/scanned.pdf")).unwrap())
+            .unwrap();
         let (pw, _) = info.sizes[0];
         // ~200 DPI com o filtro "clarear fundo".
         let wpx = (pw / 72.0 * 200.0) as u32;
         let mut img = e.render(1, 0, wpx).unwrap();
-        image_fx::apply(&mut img.px, img.w as usize, img.h as usize, &image_fx::Fx { whiten: true, ..Default::default() });
+        image_fx::apply(
+            &mut img.px,
+            img.w as usize,
+            img.h as usize,
+            &image_fx::Fx {
+                whiten: true,
+                ..Default::default()
+            },
+        );
         let t = std::time::Instant::now();
         let chars = ocr.recognize(&img.px, img.w, img.h, pw / img.w as f32).unwrap();
         eprintln!("ocr: {} chars em {:?}", chars.len(), t.elapsed());

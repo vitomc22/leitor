@@ -16,7 +16,14 @@ pub struct PageView {
 
 impl PageView {
     pub fn new(crop: Rect, view_w: f32, view_h: f32) -> Self {
-        let mut v = PageView { crop, view_w, view_h, zoom: 1.0, pan_x: 0.0, pan_y: 0.0 };
+        let mut v = PageView {
+            crop,
+            view_w,
+            view_h,
+            zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+        };
         v.clamp();
         v
     }
@@ -53,8 +60,16 @@ impl PageView {
     /// Mantém o conteúdo na tela (centraliza se menor que a vista).
     pub fn clamp(&mut self) {
         let (cw, ch) = (self.content_w(), self.content_h());
-        self.pan_x = if cw <= self.view_w { (self.view_w - cw) / 2.0 } else { self.pan_x.clamp(self.view_w - cw, 0.0) };
-        self.pan_y = if ch <= self.view_h { 0.0 } else { self.pan_y.clamp(self.view_h - ch, 0.0) };
+        self.pan_x = if cw <= self.view_w {
+            (self.view_w - cw) / 2.0
+        } else {
+            self.pan_x.clamp(self.view_w - cw, 0.0)
+        };
+        self.pan_y = if ch <= self.view_h {
+            0.0
+        } else {
+            self.pan_y.clamp(self.view_h - ch, 0.0)
+        };
     }
 
     pub fn pan(&mut self, dx: f32, dy: f32) {
@@ -77,7 +92,12 @@ impl PageView {
     pub fn visible_region(&self) -> Rect {
         let (x0, y0) = self.to_page(0.0, 0.0);
         let (x1, y1) = self.to_page(self.view_w, self.view_h);
-        Rect::new(x0.max(self.crop.x0), y0.max(self.crop.y0), x1.min(self.crop.x1), y1.min(self.crop.y1))
+        Rect::new(
+            x0.max(self.crop.x0),
+            y0.max(self.crop.y0),
+            x1.min(self.crop.x1),
+            y1.min(self.crop.y1),
+        )
     }
 
     /// No fim da página (para avançar ao rolar)?

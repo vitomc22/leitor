@@ -2,17 +2,42 @@
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gesture {
-    Tap { x: f32, y: f32 },
-    LongPress { x: f32, y: f32 },
+    Tap {
+        x: f32,
+        y: f32,
+    },
+    LongPress {
+        x: f32,
+        y: f32,
+    },
     /// Arrasto começou (após passar da tolerância). `x0,y0` = ponto inicial.
-    DragStart { x0: f32, y0: f32 },
-    Drag { x: f32, y: f32, dx: f32, dy: f32 },
-    DragEnd { x: f32, y: f32 },
+    DragStart {
+        x0: f32,
+        y0: f32,
+    },
+    Drag {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    DragEnd {
+        x: f32,
+        y: f32,
+    },
     /// Swipe horizontal: +1 = próxima página (dedo para a esquerda), −1 = anterior.
-    Swipe { dir: i32 },
+    Swipe {
+        dir: i32,
+    },
     /// Movimento depois de um toque longo (ex.: estender seleção).
-    LongMove { x: f32, y: f32 },
-    LongEnd { x: f32, y: f32 },
+    LongMove {
+        x: f32,
+        y: f32,
+    },
+    LongEnd {
+        x: f32,
+        y: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,7 +62,17 @@ pub struct Recognizer {
 
 impl Recognizer {
     pub fn new(slop: f32, long_ms: u64, swipe_min: f32) -> Self {
-        Recognizer { slop, long_ms, swipe_min, state: State::Idle, x0: 0.0, y0: 0.0, t0: 0, lx: 0.0, ly: 0.0 }
+        Recognizer {
+            slop,
+            long_ms,
+            swipe_min,
+            state: State::Idle,
+            x0: 0.0,
+            y0: 0.0,
+            t0: 0,
+            lx: 0.0,
+            ly: 0.0,
+        }
     }
 
     pub fn is_pressed(&self) -> bool {
@@ -66,12 +101,22 @@ impl Recognizer {
                 if (x - self.x0).hypot(y - self.y0) > self.slop {
                     self.state = State::Dragging;
                     out.push(Gesture::DragStart { x0: self.x0, y0: self.y0 });
-                    out.push(Gesture::Drag { x, y, dx: x - self.lx, dy: y - self.ly });
+                    out.push(Gesture::Drag {
+                        x,
+                        y,
+                        dx: x - self.lx,
+                        dy: y - self.ly,
+                    });
                     (self.lx, self.ly) = (x, y);
                 }
             }
             State::Dragging => {
-                out.push(Gesture::Drag { x, y, dx: x - self.lx, dy: y - self.ly });
+                out.push(Gesture::Drag {
+                    x,
+                    y,
+                    dx: x - self.lx,
+                    dy: y - self.ly,
+                });
                 (self.lx, self.ly) = (x, y);
             }
             State::Long => {
@@ -98,7 +143,9 @@ impl Recognizer {
                 let (dx, dy) = (x - self.x0, y - self.y0);
                 let fast = t.saturating_sub(self.t0) < 700;
                 if fast && dx.abs() >= self.swipe_min && dx.abs() > 2.0 * dy.abs() {
-                    out.push(Gesture::Swipe { dir: if dx < 0.0 { 1 } else { -1 } });
+                    out.push(Gesture::Swipe {
+                        dir: if dx < 0.0 { 1 } else { -1 },
+                    });
                 }
                 out.push(Gesture::DragEnd { x, y });
             }

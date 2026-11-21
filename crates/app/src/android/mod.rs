@@ -14,7 +14,10 @@ use crate::shared::Paths;
 /// Copia assets do APK para filesDir (Marian/SQLite precisam de caminho).
 fn copy_assets(app_assets: ndk::asset::AssetManager, paths: &Paths) -> anyhow::Result<()> {
     let list = [
-        ("model/model.enpt.intgemm.alphas.bin", paths.model.join("model.enpt.intgemm.alphas.bin")),
+        (
+            "model/model.enpt.intgemm.alphas.bin",
+            paths.model.join("model.enpt.intgemm.alphas.bin"),
+        ),
         ("model/vocab.enpt.spm", paths.model.join("vocab.enpt.spm")),
         ("model/lex.50.50.enpt.s2t.bin", paths.model.join("lex.50.50.enpt.s2t.bin")),
         ("lexicon.sqlite", paths.lexicon.clone()),
@@ -51,7 +54,11 @@ fn copy_assets(app_assets: ndk::asset::AssetManager, paths: &Paths) -> anyhow::R
 
 #[no_mangle]
 fn android_main(app: AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_tag("leitor").with_max_level(log::LevelFilter::Info));
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_tag("leitor")
+            .with_max_level(log::LevelFilter::Info),
+    );
     std::panic::set_hook(Box::new(|p| log::error!("PANIC: {p}")));
     jni::init(app.vm_as_ptr(), app.activity_as_ptr());
     let data = app.internal_data_path().unwrap_or_else(|| "/data/data/br.leitor/files".into());

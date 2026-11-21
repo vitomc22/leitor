@@ -58,7 +58,11 @@ pub fn prepare_page(sh: &Shared, store: &Store, lex: Option<&lexicon::Lexicon>, 
     let t = Instant::now();
     let pt = sh.pdf.extract(book as u64, page)?;
     let is_word = |w: &str| lex.map(|l| l.is_word(w)).unwrap_or(false);
-    let opts = if lex.is_some() { LayoutOpts { is_word: Some(&is_word) } } else { LayoutOpts::default() };
+    let opts = if lex.is_some() {
+        LayoutOpts { is_word: Some(&is_word) }
+    } else {
+        LayoutOpts::default()
+    };
     let a = analyze(&pt, &opts);
     store.save_page(book, page, &a.segments, !a.valid_text, a.has_figures)?;
     log::debug!("página {page} de {book}: {} segmentos em {:?}", a.segments.len(), t.elapsed());
@@ -126,7 +130,11 @@ fn prep_loop(sh: &Arc<Shared>) -> Result<()> {
                 log::warn!("livro {}: {e:#}", b.id);
                 continue;
             }
-            let around = if b.id == cur { sh.current_page.load(Ordering::SeqCst) } else { b.last_page };
+            let around = if b.id == cur {
+                sh.current_page.load(Ordering::SeqCst)
+            } else {
+                b.last_page
+            };
             if let Some(p) = store.next_pending_page(b.id, around)? {
                 if let Err(e) = prepare_page(sh, &store, lex.as_ref(), b.id, p) {
                     log::error!("extração p{p}: {e:#}");
@@ -155,9 +163,12 @@ fn prep_loop(sh: &Arc<Shared>) -> Result<()> {
                 #[cfg(feature = "ocr")]
                 {
                     if ocr_engine.is_none() && sh.assets_ready.load(Ordering::SeqCst) {
-                        ocr_engine = ocr::Ocr::load(&sh.paths.ocr.join("text-detection.onnx"), &sh.paths.ocr.join("text-recognition.onnx"))
-                            .map_err(|e| log::error!("OCR: {e:#}"))
-                            .ok();
+                        ocr_engine = ocr::Ocr::load(
+                            &sh.paths.ocr.join("text-detection.onnx"),
+                            &sh.paths.ocr.join("text-recognition.onnx"),
+                        )
+                        .map_err(|e| log::error!("OCR: {e:#}"))
+                        .ok();
                     }
                     if let Some(o) = &ocr_engine {
                         let t = Instant::now();
@@ -195,11 +206,23 @@ pub fn ocr_page_now(sh: &Shared, store: &Store, o: &ocr::Ocr, lex: Option<&lexic
     let (pw, _) = store.page_size(book, page)?;
     let wpx = ((pw / 72.0) * 200.0) as u32;
     let mut img = sh.pdf.render(book as u64, page, wpx)?;
-    image_fx::apply(&mut img.px, img.w as usize, img.h as usize, &image_fx::Fx { whiten: true, ..Default::default() });
+    image_fx::apply(
+        &mut img.px,
+        img.w as usize,
+        img.h as usize,
+        &image_fx::Fx {
+            whiten: true,
+            ..Default::default()
+        },
+    );
     let chars = o.recognize(&img.px, img.w, img.h, pw / img.w as f32)?;
     let words = core_text::build_words(&chars);
     let is_word = |w: &str| lex.map(|l| l.is_word(w)).unwrap_or(false);
-    let opts = if lex.is_some() { LayoutOpts { is_word: Some(&is_word) } } else { LayoutOpts::default() };
+    let opts = if lex.is_some() {
+        LayoutOpts { is_word: Some(&is_word) }
+    } else {
+        LayoutOpts::default()
+    };
     let segs = core_text::layout_page(words, &[], &opts);
     store.save_page(book, page, &segs, false, true)?;
     Ok(segs.len())
@@ -227,38 +250,44 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
             sh.wait(&mut gen, Duration::from_secs(2));
             continue;
         }
-        if engine.is_none() {
-            let t = Instant::now();
-            match translate::bergamot::Bergamot::load(&sh.paths.model, sh.translate_threads) {
-                Ok(b) => {
-                    log::info!("modelo carregado em {:?}", t.elapsed());
-                    engine = Some(Box::new(b));
-                }
-                Err(e) => {
-                    log::error!("modelo: {e:#}");
-                    to_ui(UiMsg::Toast(format!("Erro ao carregar o tradutor: {e}")));
-                    sh.wait(&mut gen, Duration::from_secs(60));
-                    continue;
-                }
-            }
-        }
-        let tr = engine.as_deref().unwrap();
         // Pedidos urgentes (seleção do usuário) ignoram a política de bateria.
         let urgent: Vec<i64> = std::mem::take(&mut *sh.urgent.lock().unwrap());
-        if !urgent.is_empty() {
-            if let Err(e) = translate_now(&store, tr, &urgent) {
-                log::error!("urgente: {e:#}");
-            }
-            if let Some(s) = urgent.first().and_then(|id| store.segment(*id).ok().flatten()) {
-                to_ui(UiMsg::Translated { book: sh.current_book.load(Ordering::SeqCst), page: s.page_no });
-            }
-            continue;
-        }
         let cur = sh.current_book.load(Ordering::SeqCst);
         let book = match store.books_with_untranslated()? {
             v if v.contains(&cur) => Some(cur),
             v => v.first().copied(),
         };
+        // Só carrega o modelo (~200 MB) quando há trabalho.
+        if !urgent.is_empty() || (book.is_some() && sh.may_translate()) {
+            if engine.is_none() {
+                let t = Instant::now();
+                match translate::bergamot::Bergamot::load(&sh.paths.model, sh.translate_threads) {
+                    Ok(b) => {
+                        log::info!("modelo carregado em {:?}", t.elapsed());
+                        engine = Some(Box::new(b));
+                    }
+                    Err(e) => {
+                        log::error!("modelo: {e:#}");
+                        to_ui(UiMsg::Toast(format!("Erro ao carregar o tradutor: {e}")));
+                        sh.wait(&mut gen, Duration::from_secs(60));
+                        continue;
+                    }
+                }
+            }
+        }
+        if !urgent.is_empty() {
+            let tr = engine.as_deref().unwrap();
+            if let Err(e) = translate_now(&store, tr, &urgent) {
+                log::error!("urgente: {e:#}");
+            }
+            if let Some(s) = urgent.first().and_then(|id| store.segment(*id).ok().flatten()) {
+                to_ui(UiMsg::Translated {
+                    book: sh.current_book.load(Ordering::SeqCst),
+                    page: s.page_no,
+                });
+            }
+            continue;
+        }
         let Some(book) = book else {
             // Sem trabalho: libera os ~200 MB do tradutor.
             if engine.is_some() {
@@ -274,6 +303,7 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
         };
         let title = store.book(book)?.map(|b| b.title).unwrap_or_default();
         if !sh.may_translate() {
+            engine = None;
             if service_state != 2 {
                 crate::host::service(&title, 0, 2);
                 service_state = 2;
@@ -286,6 +316,7 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
         } else {
             store.book(book)?.map(|b| b.last_page).unwrap_or(0)
         };
+        let Some(tr) = engine.as_deref() else { continue };
         match step(&store, tr, book, around, 150) {
             Ok(Step::Translated { page, .. }) => {
                 if book == cur {

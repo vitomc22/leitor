@@ -23,7 +23,12 @@ pub struct InWord<'a> {
 pub enum Item<'a> {
     Para(Vec<InWord<'a>>),
     /// Recorte de imagem (código, fórmula, figura), em cinza.
-    Image { w: u32, h: u32, px: &'a [u8], seg: usize },
+    Image {
+        w: u32,
+        h: u32,
+        px: &'a [u8],
+        seg: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,7 +113,15 @@ pub fn layout(font: &Font, st: &Style, width: u32, items: &[Item]) -> Laid {
                         y += line_px;
                         x = 0.0;
                     }
-                    placed.push(Placed { text: w.text, x: st.margin + x, y, w: ww, seg: w.seg, start: w.start, end: w.end });
+                    placed.push(Placed {
+                        text: w.text,
+                        x: st.margin + x,
+                        y,
+                        w: ww,
+                        seg: w.seg,
+                        start: w.start,
+                        end: w.end,
+                    });
                     x += ww + space;
                     line_has = true;
                 }
@@ -146,7 +159,11 @@ pub fn layout(font: &Font, st: &Style, width: u32, items: &[Item]) -> Laid {
     }
 
     // Texto.
-    let mut cache = GlyphCache { font, size: st.size, map: HashMap::new() };
+    let mut cache = GlyphCache {
+        font,
+        size: st.size,
+        map: HashMap::new(),
+    };
     let mut words = Vec::with_capacity(placed.len());
     for p in &placed {
         let base = p.y + lm.ascent;
@@ -187,7 +204,13 @@ pub fn layout(font: &Font, st: &Style, width: u32, items: &[Item]) -> Laid {
             end: p.end,
         });
     }
-    Laid { w: width, h, px, words, images: images.into_iter().map(|(s, r, ..)| (s, r)).collect() }
+    Laid {
+        w: width,
+        h,
+        px,
+        words,
+        images: images.into_iter().map(|(s, r, ..)| (s, r)).collect(),
+    }
 }
 
 /// Posições (x, y, largura) de "chips" de palavras com quebra de linha.
@@ -219,7 +242,12 @@ mod tests {
         let mut v = Vec::new();
         let mut off = 0;
         for w in t.split(' ') {
-            v.push(InWord { text: w, seg: 0, start: off as u32, end: (off + w.len()) as u32 });
+            v.push(InWord {
+                text: w,
+                seg: 0,
+                start: off as u32,
+                end: (off + w.len()) as u32,
+            });
             off += w.len() + 1;
         }
         v
@@ -228,7 +256,12 @@ mod tests {
     #[test]
     fn wraps_and_boxes_are_inside() {
         let f = font();
-        let st = Style { size: 24.0, line_height: 1.4, margin: 16.0, para_gap: 10.0 };
+        let st = Style {
+            size: 24.0,
+            line_height: 1.4,
+            margin: 16.0,
+            para_gap: 10.0,
+        };
         let t = "The quick brown fox jumps over the lazy dog and keeps running far away";
         let l = layout(&f, &st, 300, &[Item::Para(words(t))]);
         assert_eq!(l.words.len(), 14);
@@ -253,9 +286,27 @@ mod tests {
     #[test]
     fn image_items_are_placed() {
         let f = font();
-        let st = Style { size: 20.0, line_height: 1.4, margin: 10.0, para_gap: 8.0 };
+        let st = Style {
+            size: 20.0,
+            line_height: 1.4,
+            margin: 10.0,
+            para_gap: 8.0,
+        };
         let img = vec![0u8; 100 * 20];
-        let l = layout(&f, &st, 220, &[Item::Para(words("Above")), Item::Image { w: 100, h: 20, px: &img, seg: 3 }]);
+        let l = layout(
+            &f,
+            &st,
+            220,
+            &[
+                Item::Para(words("Above")),
+                Item::Image {
+                    w: 100,
+                    h: 20,
+                    px: &img,
+                    seg: 3,
+                },
+            ],
+        );
         assert_eq!(l.images.len(), 1);
         let r = l.images[0].1;
         assert!(r.y0 > l.words[0].rect.y1 - 1.0);

@@ -33,7 +33,13 @@ pub struct Word {
 
 impl Word {
     pub fn new(text: &str, bbox: Rect, size: f32) -> Self {
-        Word { text: text.to_string(), bbox, boxes: vec![bbox], size, mono: false }
+        Word {
+            text: text.to_string(),
+            bbox,
+            boxes: vec![bbox],
+            size,
+            mono: false,
+        }
     }
 }
 
@@ -58,25 +64,26 @@ pub fn build_words(chars: &[RawChar]) -> Vec<Word> {
     let mut n = 0usize;
     let mut last: Option<(Rect, f32)> = None;
 
-    let flush = |cur: &mut String, cur_box: &mut Option<Rect>, cur_size: &mut f32, mono_n: &mut usize, n: &mut usize, words: &mut Vec<Word>| {
-        let t = cur.trim();
-        if !t.is_empty() {
-            if let Some(b) = *cur_box {
-                words.push(Word {
-                    text: t.to_string(),
-                    bbox: b,
-                    boxes: vec![b],
-                    size: *cur_size,
-                    mono: *mono_n * 2 > *n,
-                });
+    let flush =
+        |cur: &mut String, cur_box: &mut Option<Rect>, cur_size: &mut f32, mono_n: &mut usize, n: &mut usize, words: &mut Vec<Word>| {
+            let t = cur.trim();
+            if !t.is_empty() {
+                if let Some(b) = *cur_box {
+                    words.push(Word {
+                        text: t.to_string(),
+                        bbox: b,
+                        boxes: vec![b],
+                        size: *cur_size,
+                        mono: *mono_n * 2 > *n,
+                    });
+                }
             }
-        }
-        cur.clear();
-        *cur_box = None;
-        *cur_size = 0.0;
-        *mono_n = 0;
-        *n = 0;
-    };
+            cur.clear();
+            *cur_box = None;
+            *cur_size = 0.0;
+            *mono_n = 0;
+            *n = 0;
+        };
 
     for ch in chars {
         let expanded_opt = normalize::expand(ch.c);

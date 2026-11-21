@@ -19,5 +19,9 @@ pub fn analyze(pt: &PageText, opts: &LayoutOpts) -> Analysis {
     let words = build_words(&pt.chars);
     let valid = !words.is_empty() && text_is_valid(&words);
     let segments = if valid { layout_page(words, &figures, opts) } else { Vec::new() };
-    Analysis { segments, valid_text: valid && !(scan_like && pt.chars.len() < 20), has_figures: !figures.is_empty() }
+    Analysis {
+        segments,
+        valid_text: valid && !(scan_like && pt.chars.len() < 20),
+        has_figures: !figures.is_empty(),
+    }
 }

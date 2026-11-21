@@ -70,14 +70,26 @@ mod tests {
     }
 
     fn seg(t: &str, para: u32) -> Segment {
-        Segment { kind: Kind::Text, para, text: t.into(), bbox: Rect::default(), spans: vec![] }
+        Segment {
+            kind: Kind::Text,
+            para,
+            text: t.into(),
+            bbox: Rect::default(),
+            spans: vec![],
+        }
     }
 
     fn fill(s: &Store, pages: u32) -> i64 {
         let b = s.add_book("sha", "u", "t", &vec![(1.0, 1.0); pages as usize]).unwrap().0;
         for p in 0..pages {
-            let mut v = vec![seg(&format!("page {p} first sentence."), 0), seg(&format!("page {p} second one."), 1)];
-            v.push(Segment { kind: Kind::Code, ..seg("let x = 1;", 2) });
+            let mut v = vec![
+                seg(&format!("page {p} first sentence."), 0),
+                seg(&format!("page {p} second one."), 1),
+            ];
+            v.push(Segment {
+                kind: Kind::Code,
+                ..seg("let x = 1;", 2)
+            });
             s.save_page(b, p, &v, false, false).unwrap();
         }
         b
@@ -96,7 +108,11 @@ mod tests {
         assert_eq!(&order[7..10], &[14, 15, 16]);
         assert_eq!(order.len(), 20);
         // Código não é traduzido.
-        assert!(s.page_segments(b, 0).unwrap().iter().any(|x| x.kind == Kind::Code && x.text_pt.is_none()));
+        assert!(s
+            .page_segments(b, 0)
+            .unwrap()
+            .iter()
+            .any(|x| x.kind == Kind::Code && x.text_pt.is_none()));
     }
 
     #[test]

@@ -30,9 +30,8 @@ pub fn tokens(s: &str) -> Vec<String> {
     let mut cur = String::new();
     let chars: Vec<char> = s.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
-        let inner = (c == '\'' || c == '-' || c == '’')
-            && !cur.is_empty()
-            && chars.get(i + 1).map(|n| n.is_alphanumeric()).unwrap_or(false);
+        let inner =
+            (c == '\'' || c == '-' || c == '’') && !cur.is_empty() && chars.get(i + 1).map(|n| n.is_alphanumeric()).unwrap_or(false);
         if c.is_alphanumeric() || inner {
             cur.extend(c.to_lowercase());
         } else if !cur.is_empty() {
@@ -159,8 +158,12 @@ impl Lexicon {
     }
 
     fn lemma_ids_exact(&self, w: &str) -> Result<Vec<(i64, String, String)>> {
-        let mut st = self.conn.prepare_cached("SELECT id, word, pos FROM lemma WHERE word = ? ORDER BY id")?;
-        let v = st.query_map([w], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT id, word, pos FROM lemma WHERE word = ? ORDER BY id")?;
+        let v = st
+            .query_map([w], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     }
 
@@ -168,7 +171,9 @@ impl Lexicon {
         let mut st = self.conn.prepare_cached(
             "SELECT DISTINCT l.id, l.word, l.pos FROM form f JOIN lemma l ON l.id = f.lemma_id WHERE f.form = ? ORDER BY l.id",
         )?;
-        let v = st.query_map([w], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let v = st
+            .query_map([w], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     }
 
@@ -205,7 +210,9 @@ impl Lexicon {
     fn entry(&self, id: i64, lemma: String, pos: String) -> Result<Entry> {
         let mut st = self.conn.prepare_cached("SELECT pt FROM trans WHERE lemma_id = ? ORDER BY rank")?;
         let translations = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-        let mut st = self.conn.prepare_cached("SELECT def_pt, gloss_en FROM sense WHERE lemma_id = ? ORDER BY rank")?;
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT def_pt, gloss_en FROM sense WHERE lemma_id = ? ORDER BY rank")?;
         let mut defs_pt = Vec::new();
         let mut glosses_en = Vec::new();
         for r in st.query_map([id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))? {
@@ -217,14 +224,23 @@ impl Lexicon {
                 glosses_en.push(g);
             }
         }
-        Ok(Entry { lemma_id: id, lemma, pos, translations, defs_pt, glosses_en })
+        Ok(Entry {
+            lemma_id: id,
+            lemma,
+            pos,
+            translations,
+            defs_pt,
+            glosses_en,
+        })
     }
 
     pub fn examples(&self, lemma: &str, limit: usize) -> Result<Vec<(String, String)>> {
         let mut st = self.conn.prepare_cached(
             "SELECT e.en, e.pt FROM example_word w JOIN example e ON e.id = w.example_id WHERE w.word = ? ORDER BY length(e.en), e.id LIMIT ?",
         )?;
-        let v = st.query_map(params![lemma, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let v = st
+            .query_map(params![lemma, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     }
 
@@ -252,7 +268,11 @@ impl Lexicon {
             Some(e) => self.examples(&e.lemma.to_lowercase(), 3)?,
             None => Vec::new(),
         };
-        Ok(Lookup { query: q, entries, examples })
+        Ok(Lookup {
+            query: q,
+            entries,
+            examples,
+        })
     }
 
     /// Expressão multi-palavra (2–5 palavras), com lematização palavra a palavra.
@@ -265,28 +285,42 @@ impl Lexicon {
         // Variante com cada palavra lematizada (ex.: "looked up" → "look up").
         let lem: Vec<String> = cleaned
             .iter()
-            .map(|w| self.lemmas(w).ok().and_then(|v| v.first().map(|l| l.1.to_lowercase())).unwrap_or_else(|| w.clone()))
+            .map(|w| {
+                self.lemmas(w)
+                    .ok()
+                    .and_then(|v| v.first().map(|l| l.1.to_lowercase()))
+                    .unwrap_or_else(|| w.clone())
+            })
             .collect();
         cands.push(lem.join(" "));
         for c in cands {
             let mut st = self.conn.prepare_cached(
                 "SELECT l.id, l.word, l.pos FROM mwe m JOIN lemma l ON l.id = m.lemma_id WHERE m.phrase = ? ORDER BY l.id",
             )?;
-            let ids = st.query_map([&c], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, String, String)>>>()?;
+            let ids = st
+                .query_map([&c], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<Vec<(i64, String, String)>>>()?;
             if !ids.is_empty() {
                 let mut entries = Vec::new();
                 for (id, l, p) in ids {
                     entries.push(self.entry(id, l, p)?);
                 }
                 let examples = self.examples(&c, 3)?;
-                return Ok(Some(Lookup { query: c, entries, examples }));
+                return Ok(Some(Lookup {
+                    query: c,
+                    entries,
+                    examples,
+                }));
             }
         }
         Ok(None)
     }
 
     pub fn lemma_word(&self, id: i64) -> Result<Option<String>> {
-        Ok(self.conn.query_row("SELECT word FROM lemma WHERE id = ?", [id], |r| r.get(0)).optional()?)
+        Ok(self
+            .conn
+            .query_row("SELECT word FROM lemma WHERE id = ?", [id], |r| r.get(0))
+            .optional()?)
     }
 }
 

@@ -86,8 +86,16 @@ pub struct Progress {
 impl Progress {
     /// Fração geral (extração pesa 10%, tradução 90%).
     pub fn fraction(&self) -> f32 {
-        let pe = if self.pages_total == 0 { 1.0 } else { self.pages_done as f32 / self.pages_total as f32 };
-        let tr = if self.segs_total == 0 { pe } else { self.segs_done as f32 / self.segs_total as f32 };
+        let pe = if self.pages_total == 0 {
+            1.0
+        } else {
+            self.pages_done as f32 / self.pages_total as f32
+        };
+        let tr = if self.segs_total == 0 {
+            pe
+        } else {
+            self.segs_done as f32 / self.segs_total as f32
+        };
         (0.1 * pe + 0.9 * tr * pe).min(1.0)
     }
 }
@@ -113,7 +121,10 @@ pub enum PageState {
 }
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 fn rect_blob(r: &Rect) -> Vec<u8> {
@@ -204,7 +215,9 @@ impl Store {
     const BOOK_COLS: &'static str = "id, sha256, uri, title, page_count, status, last_page, view_mode";
 
     pub fn books(&self) -> Result<Vec<Book>> {
-        let mut st = self.conn.prepare(&format!("SELECT {} FROM books ORDER BY added_at DESC, id DESC", Self::BOOK_COLS))?;
+        let mut st = self
+            .conn
+            .prepare(&format!("SELECT {} FROM books ORDER BY added_at DESC, id DESC", Self::BOOK_COLS))?;
         let v = st.query_map([], Self::book_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     }
@@ -212,7 +225,11 @@ impl Store {
     pub fn book(&self, id: i64) -> Result<Option<Book>> {
         Ok(self
             .conn
-            .query_row(&format!("SELECT {} FROM books WHERE id = ?", Self::BOOK_COLS), [id], Self::book_from_row)
+            .query_row(
+                &format!("SELECT {} FROM books WHERE id = ?", Self::BOOK_COLS),
+                [id],
+                Self::book_from_row,
+            )
             .optional()?)
     }
 
@@ -222,12 +239,14 @@ impl Store {
     }
 
     pub fn set_last_page(&self, id: i64, page: u32) -> Result<()> {
-        self.conn.execute("UPDATE books SET last_page = ? WHERE id = ?", params![page as i64, id])?;
+        self.conn
+            .execute("UPDATE books SET last_page = ? WHERE id = ?", params![page as i64, id])?;
         Ok(())
     }
 
     pub fn set_view_mode(&self, id: i64, mode: &str) -> Result<()> {
-        self.conn.execute("UPDATE books SET view_mode = ? WHERE id = ?", params![mode, id])?;
+        self.conn
+            .execute("UPDATE books SET view_mode = ? WHERE id = ?", params![mode, id])?;
         Ok(())
     }
 
@@ -242,16 +261,24 @@ impl Store {
     }
 
     pub fn cover(&self, id: i64) -> Result<Option<Vec<u8>>> {
-        Ok(self.conn.query_row("SELECT cover FROM books WHERE id = ?", [id], |r| r.get(0)).optional()?.flatten())
+        Ok(self
+            .conn
+            .query_row("SELECT cover FROM books WHERE id = ?", [id], |r| r.get(0))
+            .optional()?
+            .flatten())
     }
 
     pub fn set_crop(&self, id: i64, r: &Rect) -> Result<()> {
-        self.conn.execute("UPDATE books SET crop = ? WHERE id = ?", params![rect_blob(r), id])?;
+        self.conn
+            .execute("UPDATE books SET crop = ? WHERE id = ?", params![rect_blob(r), id])?;
         Ok(())
     }
 
     pub fn crop(&self, id: i64) -> Result<Option<Rect>> {
-        let b: Option<Option<Vec<u8>>> = self.conn.query_row("SELECT crop FROM books WHERE id = ?", [id], |r| r.get(0)).optional()?;
+        let b: Option<Option<Vec<u8>>> = self
+            .conn
+            .query_row("SELECT crop FROM books WHERE id = ?", [id], |r| r.get(0))
+            .optional()?;
         Ok(b.flatten().map(|b| blob_rect(&b)))
     }
 
@@ -375,14 +402,20 @@ impl Store {
             "SELECT {} FROM segments WHERE book_id = ? AND page_no = ? ORDER BY idx",
             Self::SEG_COLS
         ))?;
-        let v = st.query_map(params![book, page as i64], Self::seg_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let v = st
+            .query_map(params![book, page as i64], Self::seg_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     }
 
     pub fn segment(&self, id: i64) -> Result<Option<SegRow>> {
         Ok(self
             .conn
-            .query_row(&format!("SELECT {} FROM segments WHERE id = ?", Self::SEG_COLS), [id], Self::seg_from_row)
+            .query_row(
+                &format!("SELECT {} FROM segments WHERE id = ?", Self::SEG_COLS),
+                [id],
+                Self::seg_from_row,
+            )
             .optional()?)
     }
 
@@ -396,18 +429,22 @@ impl Store {
                 .optional()?
                 .map(|p| p as u32))
         };
-        if let Some(p) = q("SELECT page_no FROM segments WHERE book_id = ?1 AND text_pt IS NULL AND kind = 'text'
-                            AND page_no BETWEEN ?2 - 3 AND ?2 + 3 ORDER BY abs(page_no - ?2), page_no LIMIT 1")?
-        {
+        if let Some(p) = q(
+            "SELECT page_no FROM segments WHERE book_id = ?1 AND text_pt IS NULL AND kind = 'text'
+                            AND page_no BETWEEN ?2 - 3 AND ?2 + 3 ORDER BY abs(page_no - ?2), page_no LIMIT 1",
+        )? {
             return Ok(Some(p));
         }
-        if let Some(p) = q("SELECT page_no FROM segments WHERE book_id = ?1 AND text_pt IS NULL AND kind = 'text'
-                            AND page_no >= ?2 ORDER BY page_no LIMIT 1")?
-        {
+        if let Some(p) = q(
+            "SELECT page_no FROM segments WHERE book_id = ?1 AND text_pt IS NULL AND kind = 'text'
+                            AND page_no >= ?2 ORDER BY page_no LIMIT 1",
+        )? {
             return Ok(Some(p));
         }
-        q("SELECT page_no FROM segments WHERE book_id = ?1 AND text_pt IS NULL AND kind = 'text' AND ?2 >= 0
-           ORDER BY page_no LIMIT 1")
+        q(
+            "SELECT page_no FROM segments WHERE book_id = ?1 AND text_pt IS NULL AND kind = 'text' AND ?2 >= 0
+           ORDER BY page_no LIMIT 1",
+        )
     }
 
     /// Lote de segmentos não traduzidos da página, respeitando parágrafos,
@@ -417,7 +454,9 @@ impl Store {
             "SELECT id, para, text_en FROM segments WHERE book_id = ? AND page_no = ? AND text_pt IS NULL AND kind = 'text' ORDER BY idx",
         )?;
         let rows = st
-            .query_map(params![book, page as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?
+            .query_map(params![book, page as i64], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut out = Vec::new();
         let mut words = 0;
@@ -452,7 +491,13 @@ impl Store {
         let (pt, pd, ocr): (i64, i64, i64) = self.conn.query_row(
             "SELECT count(*), sum(text_state != 'pending'), sum(text_state = 'ocr') FROM pages WHERE book_id = ?",
             [book],
-            |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0), r.get::<_, Option<i64>>(2)?.unwrap_or(0))),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                    r.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                ))
+            },
         )?;
         let (st, sd): (i64, i64) = self.conn.query_row(
             "SELECT count(*), count(text_pt) FROM segments WHERE book_id = ? AND kind = 'text'",
@@ -487,7 +532,11 @@ impl Store {
         let mut st = self.conn.prepare_cached(&format!(
             "SELECT {} FROM segments WHERE id IN (SELECT rowid FROM seg_fts WHERE seg_fts MATCH ?1 LIMIT 300)
              AND book_id = ?2 AND id != ?3 AND kind = 'text' ORDER BY length(text_en) LIMIT ?4",
-            Self::SEG_COLS.split(", ").map(|c| format!("segments.{c}")).collect::<Vec<_>>().join(", ")
+            Self::SEG_COLS
+                .split(", ")
+                .map(|c| format!("segments.{c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ))?;
         let v = st
             .query_map(params![q, book, exclude, limit as i64], Self::seg_from_row)?
@@ -507,7 +556,11 @@ mod tests {
             para,
             text: text.into(),
             bbox: Rect::new(0.0, 0.0, 10.0, 10.0),
-            spans: vec![Span { start: 0, end: 3, bbox: Rect::new(0.0, 0.0, 3.0, 10.0) }],
+            spans: vec![Span {
+                start: 0,
+                end: 3,
+                bbox: Rect::new(0.0, 0.0, 3.0, 10.0),
+            }],
         }
     }
 
@@ -519,10 +572,12 @@ mod tests {
     fn concurrent_open_migrates_once() {
         let p = std::env::temp_dir().join(format!("leitor-mig-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&p);
-        let hs: Vec<_> = (0..6).map(|_| {
-            let p = p.clone();
-            std::thread::spawn(move || Store::open(&p).map(|_| ()))
-        }).collect();
+        let hs: Vec<_> = (0..6)
+            .map(|_| {
+                let p = p.clone();
+                std::thread::spawn(move || Store::open(&p).map(|_| ()))
+            })
+            .collect();
         for h in hs {
             h.join().unwrap().unwrap();
         }
@@ -555,7 +610,8 @@ mod tests {
     fn segments_roundtrip_and_fts() {
         let s = Store::open_memory().unwrap();
         let b = book(&s, 2);
-        s.save_page(b, 0, &[seg("The running man.", 0), seg("A man ran home.", 1)], false, false).unwrap();
+        s.save_page(b, 0, &[seg("The running man.", 0), seg("A man ran home.", 1)], false, false)
+            .unwrap();
         let v = s.page_segments(b, 0).unwrap();
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].spans.len(), 1);
@@ -572,12 +628,14 @@ mod tests {
         let s = Store::open_memory().unwrap();
         let b = book(&s, 10);
         for p in 0..10 {
-            s.save_page(b, p, &[seg("One two three.", 0), seg("Four five.", 1)], false, false).unwrap();
+            s.save_page(b, p, &[seg("One two three.", 0), seg("Four five.", 1)], false, false)
+                .unwrap();
         }
         assert_eq!(s.next_untranslated_page(b, 5).unwrap(), Some(5));
         let batch = s.untranslated_batch(b, 5, 3).unwrap();
         assert_eq!(batch.len(), 1, "respeita o limite por parágrafo");
-        s.set_translations(&batch.iter().map(|(id, _)| (*id, "x".to_string())).collect::<Vec<_>>()).unwrap();
+        s.set_translations(&batch.iter().map(|(id, _)| (*id, "x".to_string())).collect::<Vec<_>>())
+            .unwrap();
         let p = s.progress(b).unwrap();
         assert_eq!((p.segs_done, p.segs_total, p.pages_done), (1, 20, 10));
     }

@@ -25,7 +25,11 @@ pub struct GrayImage {
 
 impl GrayImage {
     pub fn new(w: u32, h: u32, fill: u8) -> Self {
-        GrayImage { w, h, px: vec![fill; (w * h) as usize] }
+        GrayImage {
+            w,
+            h,
+            px: vec![fill; (w * h) as usize],
+        }
     }
     pub fn bytes(&self) -> usize {
         self.px.len()
@@ -52,13 +56,34 @@ pub struct DocInfo {
 pub type DocId = u64;
 
 enum Req {
-    Open { id: DocId, file: File, reply: Sender<Result<DocInfo>> },
-    Close { id: DocId },
+    Open {
+        id: DocId,
+        file: File,
+        reply: Sender<Result<DocInfo>>,
+    },
+    Close {
+        id: DocId,
+    },
     /// Renderiza a página inteira com largura `w` px.
-    Render { id: DocId, page: u32, w: u32, reply: Sender<Result<GrayImage>> },
+    Render {
+        id: DocId,
+        page: u32,
+        w: u32,
+        reply: Sender<Result<GrayImage>>,
+    },
     /// Renderiza uma região (em pontos) da página na escala `scale` (px/pt).
-    RenderRegion { id: DocId, page: u32, region: Rect, scale: f32, reply: Sender<Result<GrayImage>> },
-    Extract { id: DocId, page: u32, reply: Sender<Result<PageText>> },
+    RenderRegion {
+        id: DocId,
+        page: u32,
+        region: Rect,
+        scale: f32,
+        reply: Sender<Result<GrayImage>>,
+    },
+    Extract {
+        id: DocId,
+        page: u32,
+        reply: Sender<Result<PageText>>,
+    },
 }
 
 /// Handle clonável para a thread do pdfium.
@@ -82,13 +107,11 @@ impl PdfEngine {
         let (lo, lrx) = channel();
         // `Pdfium` não é Send em todas as configurações: movemos só os bindings.
         let bindings = SendBox(bindings);
-        thread::Builder::new()
-            .name("pdfium".into())
-            .spawn(move || {
-                let b = bindings;
-                let pdfium: &'static Pdfium = Box::leak(Box::new(Pdfium::new(b.0)));
-                worker(pdfium, hrx, lrx)
-            })?;
+        thread::Builder::new().name("pdfium".into()).spawn(move || {
+            let b = bindings;
+            let pdfium: &'static Pdfium = Box::leak(Box::new(Pdfium::new(b.0)));
+            worker(pdfium, hrx, lrx)
+        })?;
         Ok(PdfEngine { hi, lo })
     }
 
@@ -110,7 +133,13 @@ impl PdfEngine {
 
     pub fn render_region(&self, id: DocId, page: u32, region: Rect, scale: f32) -> Result<GrayImage> {
         let (tx, rx) = channel();
-        self.hi.send(Req::RenderRegion { id, page, region, scale, reply: tx })?;
+        self.hi.send(Req::RenderRegion {
+            id,
+            page,
+            region,
+            scale,
+            reply: tx,
+        })?;
         rx.recv()?
     }
 
@@ -157,10 +186,19 @@ fn worker(pdfium: &'static Pdfium, hi: Receiver<Req>, lo: Receiver<Req>) {
                 docs.remove(&id);
             }
             Req::Render { id, page, w, reply } => {
-                let r = docs.get(&id).ok_or_else(|| anyhow!("doc {id} fechado")).and_then(|d| render(d, page, w));
+                let r = docs
+                    .get(&id)
+                    .ok_or_else(|| anyhow!("doc {id} fechado"))
+                    .and_then(|d| render(d, page, w));
                 let _ = reply.send(r);
             }
-            Req::RenderRegion { id, page, region, scale, reply } => {
+            Req::RenderRegion {
+                id,
+                page,
+                region,
+                scale,
+                reply,
+            } => {
                 let r = docs
                     .get(&id)
                     .ok_or_else(|| anyhow!("doc {id} fechado"))
@@ -168,7 +206,10 @@ fn worker(pdfium: &'static Pdfium, hi: Receiver<Req>, lo: Receiver<Req>) {
                 let _ = reply.send(r);
             }
             Req::Extract { id, page, reply } => {
-                let r = docs.get(&id).ok_or_else(|| anyhow!("doc {id} fechado")).and_then(|d| extract(d, page));
+                let r = docs
+                    .get(&id)
+                    .ok_or_else(|| anyhow!("doc {id} fechado"))
+                    .and_then(|d| extract(d, page));
                 let _ = reply.send(r);
             }
         }
@@ -190,8 +231,19 @@ fn open_doc(pdfium: &'static Pdfium, file: File) -> Result<(PdfDocument<'static>
         let r = pages.page_size(i as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
         sizes.push((r.width().value, r.height().value));
     }
-    let title = doc.metadata().get(PdfDocumentMetadataTagType::Title).map(|t| t.value().to_string()).filter(|t| !t.trim().is_empty());
-    Ok((doc, DocInfo { page_count: n, title, sizes }))
+    let title = doc
+        .metadata()
+        .get(PdfDocumentMetadataTagType::Title)
+        .map(|t| t.value().to_string())
+        .filter(|t| !t.trim().is_empty());
+    Ok((
+        doc,
+        DocInfo {
+            page_count: n,
+            title,
+            sizes,
+        },
+    ))
 }
 
 /// O pdfium não renderiza em bitmaps `Gray`; renderizamos em BGRx com a flag
@@ -248,9 +300,20 @@ fn is_mono_font(name: &str, fixed: bool) -> bool {
         return true;
     }
     let n = name.to_ascii_lowercase();
-    ["mono", "courier", "consol", "code", "menlo", "inconsolata", "cmtt", "sfmono", "lmtt", "typewriter"]
-        .iter()
-        .any(|k| n.contains(k))
+    [
+        "mono",
+        "courier",
+        "consol",
+        "code",
+        "menlo",
+        "inconsolata",
+        "cmtt",
+        "sfmono",
+        "lmtt",
+        "typewriter",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
 }
 
 fn extract(doc: &PdfDocument, page: u32) -> Result<PageText> {
@@ -299,5 +362,10 @@ fn extract(doc: &PdfDocument, page: u32) -> Result<PageText> {
             }
         }
     }
-    Ok(PageText { width, height, chars, figures })
+    Ok(PageText {
+        width,
+        height,
+        chars,
+        figures,
+    })
 }

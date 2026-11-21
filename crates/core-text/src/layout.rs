@@ -78,7 +78,13 @@ pub fn layout_page(words: Vec<Word>, figures: &[Rect], opts: &LayoutOpts) -> Vec
             let mut fw = std::mem::take(&mut fig_words[f]);
             fw.sort_by(|a, b| cmp_f(a.bbox.cy(), b.bbox.cy()).then(cmp_f(a.bbox.x0, b.bbox.x0)));
             let (text, spans) = join_words(&fw, " ");
-            segs.push(Segment { kind: Kind::Figure, para, text, bbox: figures[f], spans });
+            segs.push(Segment {
+                kind: Kind::Figure,
+                para,
+                text,
+                bbox: figures[f],
+                spans,
+            });
             para += 1;
         }
         if ws.is_empty() {
@@ -91,7 +97,13 @@ pub fn layout_page(words: Vec<Word>, figures: &[Rect], opts: &LayoutOpts) -> Vec
             let all: Vec<Word> = lines.iter().flat_map(|l| l.words.iter().cloned()).collect();
             let (text, spans) = join_lines_raw(&lines);
             let bbox = Rect::union_all(all.iter().map(|w| &w.bbox)).unwrap_or_default();
-            segs.push(Segment { kind, para, text, bbox, spans });
+            segs.push(Segment {
+                kind,
+                para,
+                text,
+                bbox,
+                spans,
+            });
             para += 1;
             continue;
         }
@@ -102,13 +114,23 @@ pub fn layout_page(words: Vec<Word>, figures: &[Rect], opts: &LayoutOpts) -> Vec
                 let st: Vec<Span> = spans
                     .iter()
                     .filter(|sp| sp.start as usize >= s && (sp.end as usize) <= e)
-                    .map(|sp| Span { start: sp.start - s as u32, end: sp.end - s as u32, bbox: sp.bbox })
+                    .map(|sp| Span {
+                        start: sp.start - s as u32,
+                        end: sp.end - s as u32,
+                        bbox: sp.bbox,
+                    })
                     .collect();
                 if st.is_empty() {
                     continue;
                 }
                 let bbox = Rect::union_all(st.iter().map(|s| &s.bbox)).unwrap();
-                segs.push(Segment { kind: Kind::Text, para, text: text[s..e].to_string(), bbox, spans: st });
+                segs.push(Segment {
+                    kind: Kind::Text,
+                    para,
+                    text: text[s..e].to_string(),
+                    bbox,
+                    spans: st,
+                });
             }
             para += 1;
         }
@@ -181,8 +203,7 @@ fn xycut(items: &[usize], rects: &[Rect], med: f32, out: &mut Vec<Vec<usize>>, d
         if let Some(last) = merged.last_mut() {
             let g1 = vgaps(last, rects, tx);
             let g2 = vgaps(&b, rects, tx);
-            let share = !g1.is_empty()
-                && g1.iter().any(|a| g2.iter().any(|c| a.0.max(c.0) + tx <= a.1.min(c.1) + 1e-3));
+            let share = !g1.is_empty() && g1.iter().any(|a| g2.iter().any(|c| a.0.max(c.0) + tx <= a.1.min(c.1) + 1e-3));
             if share {
                 let mut u = last.clone();
                 u.extend(b.iter().copied());
@@ -224,7 +245,11 @@ fn build_lines(mut words: Vec<Word>) -> Vec<Line> {
                 continue;
             }
         }
-        lines.push(Line { bbox: w.bbox, size: w.size, words: vec![w] });
+        lines.push(Line {
+            bbox: w.bbox,
+            size: w.size,
+            words: vec![w],
+        });
     }
     for l in &mut lines {
         l.words.sort_by(|a, b| cmp_f(a.bbox.x0, b.bbox.x0));
@@ -289,7 +314,13 @@ fn dehyphenate(lines: &[Line], opts: &LayoutOpts) -> Vec<Word> {
                         let text = if keep_hyphen { format!("{a}-{}", w.text) } else { joined };
                         let mut boxes = p.boxes.clone();
                         boxes.extend(w.boxes.iter().copied());
-                        w = Word { text, bbox: p.bbox.union(&w.bbox), boxes, size: p.size.max(w.size), mono: p.mono };
+                        w = Word {
+                            text,
+                            bbox: p.bbox.union(&w.bbox),
+                            boxes,
+                            size: p.size.max(w.size),
+                            mono: p.mono,
+                        };
                     } else {
                         out.push(p);
                     }
@@ -297,9 +328,7 @@ fn dehyphenate(lines: &[Line], opts: &LayoutOpts) -> Vec<Word> {
             }
             let last = i + 1 == l.words.len();
             let t = &w.text;
-            let hyph = t.len() > 2
-                && t.ends_with('-')
-                && t[..t.len() - 1].chars().last().map(|c| c.is_alphabetic()).unwrap_or(false);
+            let hyph = t.len() > 2 && t.ends_with('-') && t[..t.len() - 1].chars().last().map(|c| c.is_alphabetic()).unwrap_or(false);
             if last && hyph {
                 pending = Some(w);
             } else {
@@ -324,7 +353,11 @@ fn join_words(words: &[Word], sep: &str) -> (String, Vec<Span>) {
         text.push_str(&w.text);
         let e = text.len() as u32;
         for b in &w.boxes {
-            spans.push(Span { start: s, end: e, bbox: *b });
+            spans.push(Span {
+                start: s,
+                end: e,
+                bbox: *b,
+            });
         }
     }
     (text, spans)
@@ -341,7 +374,11 @@ fn join_lines_raw(lines: &[Line]) -> (String, Vec<Span>) {
         let (t, sp) = join_words(&l.words, " ");
         let off = text.len() as u32;
         text.push_str(&t);
-        spans.extend(sp.into_iter().map(|s| Span { start: s.start + off, end: s.end + off, bbox: s.bbox }));
+        spans.extend(sp.into_iter().map(|s| Span {
+            start: s.start + off,
+            end: s.end + off,
+            bbox: s.bbox,
+        }));
     }
     (text, spans)
 }
@@ -366,10 +403,7 @@ mod tests {
 
     #[test]
     fn single_column_paragraph_and_sentences() {
-        let w = page(&[
-            ("The cat sat on the mat. It was", 0.0, 0.0),
-            ("happy there.", 0.0, 12.0),
-        ]);
+        let w = page(&[("The cat sat on the mat. It was", 0.0, 0.0), ("happy there.", 0.0, 12.0)]);
         let s = layout_page(w, &[], &LayoutOpts::default());
         assert_eq!(texts(&s), ["The cat sat on the mat.", "It was happy there."]);
         assert_eq!(s[0].para, s[1].para);

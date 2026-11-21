@@ -58,13 +58,22 @@ fn truth(name: &str, page: usize) -> Vec<TruthWord> {
     let j: serde_json::Value =
         serde_json::from_reader(File::open(root().join("testdata/pdfs").join(name.replace(".pdf", ".json"))).unwrap()).unwrap();
     let rect = |w: &serde_json::Value| {
-        Rect::new(w["x0"].as_f64().unwrap() as f32, w["y0"].as_f64().unwrap() as f32, w["x1"].as_f64().unwrap() as f32, w["y1"].as_f64().unwrap() as f32)
+        Rect::new(
+            w["x0"].as_f64().unwrap() as f32,
+            w["y0"].as_f64().unwrap() as f32,
+            w["x1"].as_f64().unwrap() as f32,
+            w["y1"].as_f64().unwrap() as f32,
+        )
     };
     j["pages"][page]["words"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|w| TruthWord { t: w["t"].as_str().unwrap().to_string(), r: rect(w), part2: w.get("part2").map(rect) })
+        .map(|w| TruthWord {
+            t: w["t"].as_str().unwrap().to_string(),
+            r: rect(w),
+            part2: w.get("part2").map(rect),
+        })
         .collect()
 }
 
@@ -165,7 +174,11 @@ fn code_block_detected() {
 #[test]
 fn formula_detected() {
     let (s, _) = segments("formulas.pdf", 0);
-    assert!(s.iter().any(|s| s.kind == Kind::Math), "{:?}", s.iter().map(|s| (s.kind, &s.text)).collect::<Vec<_>>());
+    assert!(
+        s.iter().any(|s| s.kind == Kind::Math),
+        "{:?}",
+        s.iter().map(|s| (s.kind, &s.text)).collect::<Vec<_>>()
+    );
     assert!(s.iter().any(|s| s.kind == Kind::Text && s.text.contains("sum runs over")));
 }
 
@@ -253,7 +266,12 @@ fn golden_render() {
     let mut buf = vec![0; r.output_buffer_size().unwrap()];
     let info = r.next_frame(&mut buf).unwrap();
     assert_eq!((info.width, info.height), (img.w, img.h));
-    let diff: u64 = img.px.iter().zip(&buf).map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64).sum();
+    let diff: u64 = img
+        .px
+        .iter()
+        .zip(&buf)
+        .map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64)
+        .sum();
     let mean = diff as f64 / img.px.len() as f64;
     assert!(mean < 1.5, "render difere do golden: média {mean}");
 }

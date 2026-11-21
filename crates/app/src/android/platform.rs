@@ -94,7 +94,11 @@ impl Platform for Shared {
     }
 
     fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
-        Some(Box::new(Proxy { jobs: self.0.jobs.clone(), waker: self.0.waker.clone(), quit: self.0.quit.clone() }))
+        Some(Box::new(Proxy {
+            jobs: self.0.jobs.clone(),
+            waker: self.0.waker.clone(),
+            quit: self.0.quit.clone(),
+        }))
     }
 
     fn run_event_loop(&self) -> Result<(), PlatformError> {
@@ -161,7 +165,10 @@ impl Platform for Shared {
                                 MotionAction::Down => {
                                     down = true;
                                     p.window.dispatch_event(WindowEvent::PointerMoved { position: pos });
-                                    p.window.dispatch_event(WindowEvent::PointerPressed { position: pos, button: PointerEventButton::Left });
+                                    p.window.dispatch_event(WindowEvent::PointerPressed {
+                                        position: pos,
+                                        button: PointerEventButton::Left,
+                                    });
                                 }
                                 MotionAction::Move if down => {
                                     let ptr = m.pointer_at_index(0);
@@ -170,7 +177,10 @@ impl Platform for Shared {
                                 }
                                 MotionAction::Up => {
                                     down = false;
-                                    p.window.dispatch_event(WindowEvent::PointerReleased { position: pos, button: PointerEventButton::Left });
+                                    p.window.dispatch_event(WindowEvent::PointerReleased {
+                                        position: pos,
+                                        button: PointerEventButton::Left,
+                                    });
                                     p.window.dispatch_event(WindowEvent::PointerExited);
                                 }
                                 MotionAction::Cancel => {
@@ -213,10 +223,16 @@ impl Platform for Shared {
             let (w, h) = (nw.width() as usize, nw.height() as usize);
             if resized || (w, h) != size {
                 size = (w, h);
-                let _ = nw.set_buffers_geometry(w as i32, h as i32, Some(ndk::hardware_buffer_format::HardwareBufferFormat::R8G8B8A8_UNORM));
+                let _ = nw.set_buffers_geometry(
+                    w as i32,
+                    h as i32,
+                    Some(ndk::hardware_buffer_format::HardwareBufferFormat::R8G8B8A8_UNORM),
+                );
                 buffer = vec![PremultipliedRgbaColor::default(); w * h];
                 p.window.set_size(PhysicalSize::new(w as u32, h as u32));
-                p.window.dispatch_event(WindowEvent::Resized { size: PhysicalSize::new(w as u32, h as u32).to_logical(scale) });
+                p.window.dispatch_event(WindowEvent::Resized {
+                    size: PhysicalSize::new(w as u32, h as u32).to_logical(scale),
+                });
                 force_full = true;
             }
             if force_full {
@@ -243,7 +259,12 @@ impl Platform for Shared {
             if dw == 0 || dh == 0 {
                 continue;
             }
-            let mut rect = ndk::native_window::Rect { left: dx as i32, top: dy as i32, right: (dx + dw) as i32, bottom: (dy + dh) as i32 };
+            let mut rect = ndk::native_window::Rect {
+                left: dx as i32,
+                top: dy as i32,
+                right: (dx + dw) as i32,
+                bottom: (dy + dh) as i32,
+            };
             if let Ok(mut guard) = nw.lock(Some(&mut rect)) {
                 // O sistema pode ampliar a área suja; copiamos a área devolvida.
                 let stride = guard.stride();

@@ -29,7 +29,12 @@ pub struct Fx {
 
 impl Default for Fx {
     fn default() -> Self {
-        Fx { contrast: Contrast::Normal, thicken: false, whiten: false, theme: Theme::Paper }
+        Fx {
+            contrast: Contrast::Normal,
+            thicken: false,
+            whiten: false,
+            theme: Theme::Paper,
+        }
     }
 }
 
@@ -112,7 +117,11 @@ pub fn thicken(px: &mut [u8], w: usize, h: usize) {
 
 /// Aplica os filtros de legibilidade.
 pub fn apply(px: &mut [u8], w: usize, h: usize, fx: &Fx) {
-    let whiten = if fx.whiten { Some(paper_level(px).saturating_sub(18)) } else { None };
+    let whiten = if fx.whiten {
+        Some(paper_level(px).saturating_sub(18))
+    } else {
+        None
+    };
     if fx.contrast != Contrast::Normal || whiten.is_some() {
         let lut = build_lut(fx.contrast, whiten);
         apply_lut(px, &lut);
@@ -197,7 +206,15 @@ mod tests {
     fn whiten_pushes_paper_to_white() {
         let mut px = vec![210u8; 100];
         px[5] = 40;
-        apply(&mut px, 10, 10, &Fx { whiten: true, ..Fx::default() });
+        apply(
+            &mut px,
+            10,
+            10,
+            &Fx {
+                whiten: true,
+                ..Fx::default()
+            },
+        );
         assert_eq!(px[0], 255);
         assert!(px[5] < 60);
     }

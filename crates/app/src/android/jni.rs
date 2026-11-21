@@ -50,10 +50,14 @@ pub fn pick_book() {
 pub fn open_uri(uri: &str) -> Result<std::fs::File> {
     let fd = with_env(|env, act| {
         let s = env.new_string(uri)?;
-        Ok(env.call_method(act, "openFd", "(Ljava/lang/String;)I", &[JValue::Object(&s)])?.i()?)
+        Ok(env
+            .call_method(act, "openFd", "(Ljava/lang/String;)I", &[JValue::Object(&s)])?
+            .i()?)
     })?;
     if fd < 0 {
-        return Err(anyhow!("não foi possível reabrir o arquivo (permissão perdida?). Adicione o livro de novo."));
+        return Err(anyhow!(
+            "não foi possível reabrir o arquivo (permissão perdida?). Adicione o livro de novo."
+        ));
     }
     Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }
@@ -62,7 +66,12 @@ pub fn open_uri(uri: &str) -> Result<std::fs::File> {
 pub fn service(title: &str, pct: i32, state: i32) {
     let r = with_env(|env, act| {
         let s = env.new_string(title)?;
-        env.call_method(act, "service", "(Ljava/lang/String;II)V", &[JValue::Object(&s), JValue::Int(pct), JValue::Int(state)])?;
+        env.call_method(
+            act,
+            "service",
+            "(Ljava/lang/String;II)V",
+            &[JValue::Object(&s), JValue::Int(pct), JValue::Int(state)],
+        )?;
         Ok(())
     });
     if let Err(e) = r {
@@ -97,7 +106,9 @@ pub fn bench_arg() -> Option<String> {
 pub fn intent_extra(key: &str) -> Option<String> {
     with_env(|env, act| {
         let k = env.new_string(key)?;
-        let o = env.call_method(act, "extra", "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&k)])?.l()?;
+        let o = env
+            .call_method(act, "extra", "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&k)])?
+            .l()?;
         if o.is_null() {
             return Ok(None);
         }
@@ -109,7 +120,13 @@ pub fn intent_extra(key: &str) -> Option<String> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_br_leitor_MainActivity_nativeOnBookPicked(mut env: JNIEnv, _this: JObject, fd: jint, uri: JString, name: JString) {
+pub extern "system" fn Java_br_leitor_MainActivity_nativeOnBookPicked(
+    mut env: JNIEnv,
+    _this: JObject,
+    fd: jint,
+    uri: JString,
+    name: JString,
+) {
     let uri: String = env.get_string(&uri).map(Into::into).unwrap_or_default();
     let name: String = env.get_string(&name).map(Into::into).unwrap_or_default();
     post(SysMsg::BookPicked { fd, uri, name });
@@ -117,5 +134,8 @@ pub extern "system" fn Java_br_leitor_MainActivity_nativeOnBookPicked(mut env: J
 
 #[no_mangle]
 pub extern "system" fn Java_br_leitor_MainActivity_nativeOnBattery(_env: JNIEnv, _this: JObject, level: jint, charging: jboolean) {
-    post(SysMsg::Battery { level, charging: charging != 0 });
+    post(SysMsg::Battery {
+        level,
+        charging: charging != 0,
+    });
 }

@@ -21,7 +21,11 @@ pub fn decode(b: &[u8]) -> Vec<Span> {
         .map(|c| {
             let u = |i: usize| u32::from_le_bytes(c[i..i + 4].try_into().unwrap());
             let f = |i: usize| f32::from_le_bytes(c[i..i + 4].try_into().unwrap());
-            Span { start: u(0), end: u(4), bbox: Rect::new(f(8), f(12), f(16), f(20)) }
+            Span {
+                start: u(0),
+                end: u(4),
+                bbox: Rect::new(f(8), f(12), f(16), f(20)),
+            }
         })
         .collect()
 }
@@ -31,7 +35,11 @@ mod tests {
     use super::*;
     #[test]
     fn roundtrip() {
-        let s = vec![Span { start: 1, end: 5, bbox: Rect::new(1.5, 2.0, 3.25, 4.0) }];
+        let s = vec![Span {
+            start: 1,
+            end: 5,
+            bbox: Rect::new(1.5, 2.0, 3.25, 4.0),
+        }];
         assert_eq!(decode(&encode(&s)), s);
     }
 }

@@ -50,7 +50,12 @@ fn reset_frames() {
 pub fn mem_kb(field: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with(field)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok()))
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with(field))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse().ok())
+        })
         .unwrap_or(0)
 }
 
@@ -157,7 +162,11 @@ fn run(sh: &Arc<Shared>, _arg: &str) -> anyhow::Result<Value> {
         std::thread::spawn(move || {
             use std::os::fd::IntoRawFd;
             let _ = tx.send(());
-            crate::events::post(crate::events::SysMsg::BookPicked { fd: f.into_raw_fd(), uri, name: "big_800.pdf".into() });
+            crate::events::post(crate::events::SysMsg::BookPicked {
+                fd: f.into_raw_fd(),
+                uri,
+                name: "big_800.pdf".into(),
+            });
             let _ = sh2;
         });
     }

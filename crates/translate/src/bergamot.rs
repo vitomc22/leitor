@@ -116,7 +116,9 @@ mod tests {
             return;
         }
         let b = Bergamot::load(&dir, 1).unwrap();
-        let out = b.translate(&["The book is on the table.".to_string(), "I like cats.".to_string()]).unwrap();
+        let out = b
+            .translate(&["The book is on the table.".to_string(), "I like cats.".to_string()])
+            .unwrap();
         assert_eq!(out.len(), 2);
         assert!(out[0].to_lowercase().contains("livro"), "{}", out[0]);
         assert!(out[1].to_lowercase().contains("gato"), "{}", out[1]);

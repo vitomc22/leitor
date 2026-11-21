@@ -97,12 +97,39 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_senses: 4, max_trans: 5, max_examples: 5, max_example_chars: 90, max_gloss_chars: 180, min_freq_untranslated: 1 }
+        Limits {
+            max_senses: 4,
+            max_trans: 5,
+            max_examples: 5,
+            max_example_chars: 90,
+            max_gloss_chars: 180,
+            min_freq_untranslated: 1,
+        }
     }
 }
 
-const SKIP_POS: &[&str] = &["name", "symbol", "character", "suffix", "prefix", "infix", "interfix", "circumfix", "root", "affix", "punct"];
-const BAD_TAGS: &[&str] = &["obsolete", "archaic", "rare", "dialectal", "nonstandard", "misspelling", "Middle-English"];
+const SKIP_POS: &[&str] = &[
+    "name",
+    "symbol",
+    "character",
+    "suffix",
+    "prefix",
+    "infix",
+    "interfix",
+    "circumfix",
+    "root",
+    "affix",
+    "punct",
+];
+const BAD_TAGS: &[&str] = &[
+    "obsolete",
+    "archaic",
+    "rare",
+    "dialectal",
+    "nonstandard",
+    "misspelling",
+    "Middle-English",
+];
 
 fn open_text(p: &Path) -> Result<Box<dyn BufRead>> {
     let f = std::fs::File::open(p).with_context(|| format!("abrindo {}", p.display()))?;
@@ -202,7 +229,12 @@ fn read_en(p: &Path, lim: &Limits) -> Result<(Vec<Lemma>, Vec<(String, String, S
                 !f.form.is_empty()
                     && f.form != e.word
                     && !f.form.contains(' ')
-                    && !f.tags.iter().any(|t| matches!(t.as_str(), "alternative" | "obsolete" | "archaic" | "table-tags" | "romanization" | "inflection-template"))
+                    && !f.tags.iter().any(|t| {
+                        matches!(
+                            t.as_str(),
+                            "alternative" | "obsolete" | "archaic" | "table-tags" | "romanization" | "inflection-template"
+                        )
+                    })
             })
             .map(|f| f.form.clone())
             .collect();
@@ -229,7 +261,14 @@ fn read_en(p: &Path, lim: &Limits) -> Result<(Vec<Lemma>, Vec<(String, String, S
             }
             None => {
                 index.insert(key, lemmas.len());
-                lemmas.push(Lemma { word: e.word, pos: e.pos, glosses, defs_pt: Vec::new(), trans, forms });
+                lemmas.push(Lemma {
+                    word: e.word,
+                    pos: e.pos,
+                    glosses,
+                    defs_pt: Vec::new(),
+                    trans,
+                    forms,
+                });
             }
         }
     }
@@ -266,7 +305,9 @@ fn read_sentences(p: &Path, max_chars: usize) -> Result<HashMap<u64, String>> {
     for line in open_text(p)?.lines() {
         let line = line?;
         let mut it = line.splitn(3, '\t');
-        let (Some(id), Some(_), Some(text)) = (it.next(), it.next(), it.next()) else { continue };
+        let (Some(id), Some(_), Some(text)) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
         if text.chars().count() > max_chars {
             continue;
         }
@@ -337,7 +378,12 @@ pub fn build(inp: &Inputs, out: &Path, lim: &Limits) -> Result<Stats> {
         let mut extra: Vec<_> = pt.into_iter().filter(|(k, v)| !have.contains(k) && !v.is_empty()).collect();
         extra.sort();
         for ((w, p), d) in extra {
-            lemmas.push(Lemma { word: w, pos: p, defs_pt: d, ..Default::default() });
+            lemmas.push(Lemma {
+                word: w,
+                pos: p,
+                defs_pt: d,
+                ..Default::default()
+            });
         }
         eprintln!("pt.wiktionary: {hit} lemas com definição em PT");
     }
@@ -471,5 +517,9 @@ pub fn build(inp: &Inputs, out: &Path, lim: &Limits) -> Result<Stats> {
     tx.commit()?;
     c.execute_batch(lexicon::INDEXES)?;
     c.execute_batch("ANALYZE; VACUUM;")?;
-    Ok(Stats { lemmas: lemmas.len(), forms: nforms, examples: ne })
+    Ok(Stats {
+        lemmas: lemmas.len(),
+        forms: nforms,
+        examples: ne,
+    })
 }

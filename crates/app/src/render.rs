@@ -18,8 +18,24 @@ pub static SERIF: &[u8] = include_bytes!("../fonts/NotoSerif-Medium.ttf");
 
 #[derive(Clone, Debug)]
 pub enum RenderReq {
-    Pdf { id: u64, book: i64, page: u32, region: Rect, scale: f32, fx: Fx, prefetch: bool },
-    Reflow { id: u64, book: i64, page: u32, width: u32, font_px: f32, pt: bool, fx: Fx },
+    Pdf {
+        id: u64,
+        book: i64,
+        page: u32,
+        region: Rect,
+        scale: f32,
+        fx: Fx,
+        prefetch: bool,
+    },
+    Reflow {
+        id: u64,
+        book: i64,
+        page: u32,
+        width: u32,
+        font_px: f32,
+        pt: bool,
+        fx: Fx,
+    },
 }
 
 pub struct RenderOut {
@@ -58,7 +74,11 @@ struct Cache {
 
 impl Cache {
     fn key(book: i64, page: u32, r: &Rect, scale: f32) -> (i64, u32, [i32; 5]) {
-        (book, page, [r.x0 as i32, r.y0 as i32, r.x1 as i32, r.y1 as i32, (scale * 1000.0) as i32])
+        (
+            book,
+            page,
+            [r.x0 as i32, r.y0 as i32, r.x1 as i32, r.y1 as i32, (scale * 1000.0) as i32],
+        )
     }
     fn get(&mut self, k: &(i64, u32, [i32; 5])) -> Option<Arc<GrayImage>> {
         let i = self.items.iter().position(|(kk, _)| kk == k)?;
@@ -86,7 +106,11 @@ pub fn to_rgba(gray: &GrayImage, theme: image_fx::Theme) -> SharedPixelBuffer<Rg
 }
 
 fn run(sh: Arc<Shared>, rx: Receiver<RenderReq>, budget: usize) {
-    let mut cache = Cache { items: Vec::new(), bytes: 0, budget };
+    let mut cache = Cache {
+        items: Vec::new(),
+        bytes: 0,
+        budget,
+    };
     let font = reflow::load_font(SERIF).expect("fonte");
     let store = match Store::open(&sh.paths.db) {
         Ok(s) => s,
@@ -109,7 +133,10 @@ fn run(sh: Arc<Shared>, rx: Receiver<RenderReq>, budget: usize) {
             handle(&sh, &store, &font, &mut cache, r);
         }
         for r in pre {
-            if let RenderReq::Pdf { book, page, region, scale, .. } = r {
+            if let RenderReq::Pdf {
+                book, page, region, scale, ..
+            } = r
+            {
                 let k = Cache::key(book, page, &region, scale);
                 if cache.get(&k).is_none() {
                     if let Ok(img) = sh.pdf.render_region(book as u64, page, region, scale) {
@@ -124,7 +151,15 @@ fn run(sh: Arc<Shared>, rx: Receiver<RenderReq>, budget: usize) {
 fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r: RenderReq) {
     let t = Instant::now();
     match r {
-        RenderReq::Pdf { id, book, page, region, scale, fx, .. } => {
+        RenderReq::Pdf {
+            id,
+            book,
+            page,
+            region,
+            scale,
+            fx,
+            ..
+        } => {
             let k = Cache::key(book, page, &region, scale);
             let raw = match cache.get(&k) {
                 Some(v) => v,
@@ -144,9 +179,23 @@ fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r
             image_fx::apply(&mut g.px, g.w as usize, g.h as usize, &fx);
             let rgba = to_rgba(&g, fx.theme);
             let ms = t.elapsed().as_secs_f64() * 1000.0;
-            deliver(RenderOut { id, gray: Arc::new(g), rgba, words: None, ms });
+            deliver(RenderOut {
+                id,
+                gray: Arc::new(g),
+                rgba,
+                words: None,
+                ms,
+            });
         }
-        RenderReq::Reflow { id, book, page, width, font_px, pt, fx } => {
+        RenderReq::Reflow {
+            id,
+            book,
+            page,
+            width,
+            font_px,
+            pt,
+            fx,
+        } => {
             let segs = store.page_segments(book, page).unwrap_or_default();
             let margin = (font_px * 1.2).round();
             let avail = width as f32 - 2.0 * margin;
@@ -157,7 +206,15 @@ fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r
                     let sc = (avail / s.bbox.w()).min(3.0);
                     let r = Rect::new(s.bbox.x0 - 2.0, s.bbox.y0 - 2.0, s.bbox.x1 + 2.0, s.bbox.y1 + 2.0);
                     if let Ok(mut img) = sh.pdf.render_region(book as u64, page, r, sc) {
-                        image_fx::apply(&mut img.px, img.w as usize, img.h as usize, &Fx { theme: image_fx::Theme::Paper, ..fx });
+                        image_fx::apply(
+                            &mut img.px,
+                            img.w as usize,
+                            img.h as usize,
+                            &Fx {
+                                theme: image_fx::Theme::Paper,
+                                ..fx
+                            },
+                        );
                         crops.push((i, img));
                     }
                 }
@@ -171,7 +228,12 @@ fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r
                         items.push(Item::Para(std::mem::take(&mut cur)));
                     }
                     if let Some((_, img)) = crops.iter().find(|(ci, _)| *ci == i) {
-                        items.push(Item::Image { w: img.w, h: img.h, px: &img.px, seg: i });
+                        items.push(Item::Image {
+                            w: img.w,
+                            h: img.h,
+                            px: &img.px,
+                            seg: i,
+                        });
                     }
                     cur_para = None;
                     continue;
@@ -185,7 +247,12 @@ fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r
                         let mut off = 0usize;
                         for w in t.split(' ') {
                             if !w.is_empty() {
-                                cur.push(InWord { text: w, seg: i, start: off as u32, end: (off + w.len()) as u32 });
+                                cur.push(InWord {
+                                    text: w,
+                                    seg: i,
+                                    start: off as u32,
+                                    end: (off + w.len()) as u32,
+                                });
                             }
                             off += w.len() + 1;
                         }
@@ -197,7 +264,12 @@ fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r
                                 continue;
                             }
                             last = sp.start;
-                            cur.push(InWord { text: &s.text_en[sp.start as usize..sp.end as usize], seg: i, start: sp.start, end: sp.end });
+                            cur.push(InWord {
+                                text: &s.text_en[sp.start as usize..sp.end as usize],
+                                seg: i,
+                                start: sp.start,
+                                end: sp.end,
+                            });
                         }
                     }
                 }
@@ -205,15 +277,39 @@ fn handle(sh: &Shared, store: &Store, font: &fontdue::Font, cache: &mut Cache, r
             if !cur.is_empty() {
                 items.push(Item::Para(cur));
             }
-            let st = Style { size: font_px, line_height: 1.45, margin, para_gap: font_px * 0.7 };
+            let st = Style {
+                size: font_px,
+                line_height: 1.45,
+                margin,
+                para_gap: font_px * 0.7,
+            };
             let laid = reflow::layout(font, &st, width, &items);
-            let mut g = GrayImage { w: laid.w, h: laid.h, px: laid.px };
+            let mut g = GrayImage {
+                w: laid.w,
+                h: laid.h,
+                px: laid.px,
+            };
             if fx.contrast != image_fx::Contrast::Normal {
-                image_fx::apply(&mut g.px, g.w as usize, g.h as usize, &Fx { thicken: false, whiten: false, ..fx });
+                image_fx::apply(
+                    &mut g.px,
+                    g.w as usize,
+                    g.h as usize,
+                    &Fx {
+                        thicken: false,
+                        whiten: false,
+                        ..fx
+                    },
+                );
             }
             let rgba = to_rgba(&g, fx.theme);
             let ms = t.elapsed().as_secs_f64() * 1000.0;
-            deliver(RenderOut { id, gray: Arc::new(g), rgba, words: Some(laid.words), ms });
+            deliver(RenderOut {
+                id,
+                gray: Arc::new(g),
+                rgba,
+                words: Some(laid.words),
+                ms,
+            });
         }
     }
 }

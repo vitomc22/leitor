@@ -40,7 +40,9 @@ pub fn is_math_char(c: char) -> bool {
         || matches!(c, '±' | '×' | '÷' | '√' | '∞' | '′' | '″' | '·' | '°')
 }
 
-const CODE_PUNCT: &[char] = &['{', '}', ';', '(', ')', '[', ']', '=', '<', '>', '#', '$', '&', '|', '\\', '/', '*', '_', ':', '"', '\''];
+const CODE_PUNCT: &[char] = &[
+    '{', '}', ';', '(', ')', '[', ']', '=', '<', '>', '#', '$', '&', '|', '\\', '/', '*', '_', ':', '"', '\'',
+];
 
 fn is_wordlike(t: &str) -> bool {
     let core: &str = t.trim_matches(|c: char| !c.is_alphanumeric());
@@ -134,7 +136,10 @@ mod tests {
     }
     #[test]
     fn prose_is_text() {
-        assert_eq!(classify_block(ws("The quick brown fox jumps over the lazy dog.").iter()), Kind::Text);
+        assert_eq!(
+            classify_block(ws("The quick brown fox jumps over the lazy dog.").iter()),
+            Kind::Text
+        );
     }
     #[test]
     fn symbols_are_code() {
@@ -146,7 +151,9 @@ mod tests {
     }
     #[test]
     fn garbage_detection() {
-        assert!(text_is_valid(&ws("This is a perfectly normal sentence with words in it, written by a human being.")));
+        assert!(text_is_valid(&ws(
+            "This is a perfectly normal sentence with words in it, written by a human being."
+        )));
         assert!(!text_is_valid(&ws("\u{E001}\u{E002}\u{E003} \u{E004}\u{E005} \u{E006}\u{E007}\u{E008}\u{E009} \u{E00A}\u{E00B}\u{E00C} \u{E00D}\u{E00E}\u{E00F}\u{E010}\u{E011}\u{E012}")));
         assert!(!text_is_valid(&ws("#$%&' ()*+ ,-./ 0123 4567 89:; <=>? @!#$ %^&*")));
         assert!(!text_is_valid(&ws("Xkq Zrtp Bcdfg Hjklm Npqrs Tvwxz Bcdfgh Jklmnp Qrstv Wxzbc")));

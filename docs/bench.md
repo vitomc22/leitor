@@ -27,6 +27,7 @@ e `adb shell am start -n br.leitor/.MainActivity --es bench 1` → `bench.json` 
 
 | Situação | PSS (dumpsys meminfo) |
 |---|---|
+| **Lendo (livro traduzido, tradutor descarregado)** | **78 MB** — meta < 150 ✓ |
 | Lendo, tradutor carregado (1 worker) | **311–321 MB** |
 | Bergamot sozinho, 1 worker (VmHWM, processo isolado) | 290 MB |
 | Bergamot, 2 workers | +200 MB por worker extra |
@@ -81,4 +82,5 @@ motor (ex.: CTranslate2 com OPUS-MT int8) — fica como fallback documentado.
 | 3 | Kill no meio → retoma sem perda | 445 frases antes do `force-stop`, 445 depois, 552 após reabrir ✓ |
 | 4 | Cartão < 100 ms | 35–56 ms ✓ |
 | 5 | Antes/depois em screenshots | `docs/screens/scan_antes.png`, `scan_depois.png` ✓ |
+| 3 | Livro traduz por completo | *Animal Farm* (108 páginas, PDF real do usuário): 100% em ~25 min ✓ |
 | 6 | PDF escaneado fica selecionável e traduzido | `scanned.pdf`: OCR → 40 segmentos, toque na palavra abre o cartão ✓ |

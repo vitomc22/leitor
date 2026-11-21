@@ -18,7 +18,10 @@ pub struct WordCard {
 const PENDING: &str = "(tradução em andamento…)";
 
 pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, phrase: Option<&[&str]>, seg: Option<&SegRow>) -> WordCard {
-    let mut c = WordCard { word: lexicon::clean_word(word), ..Default::default() };
+    let mut c = WordCard {
+        word: lexicon::clean_word(word),
+        ..Default::default()
+    };
     if let Some(s) = seg {
         c.footer_pt = s.text_pt.clone().unwrap_or_else(|| PENDING.into());
     }
@@ -44,7 +47,13 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
         pos.push_str(&format!(" · forma de \"{}\"", e.lemma));
     }
     // Outras classes gramaticais da mesma palavra.
-    let others: Vec<&str> = look.entries.iter().skip(1).map(|x| pos_pt(&x.pos)).filter(|p| *p != pos_pt(&e.pos)).collect();
+    let others: Vec<&str> = look
+        .entries
+        .iter()
+        .skip(1)
+        .map(|x| pos_pt(&x.pos))
+        .filter(|p| *p != pos_pt(&e.pos))
+        .collect();
     if !others.is_empty() {
         let mut o = others.clone();
         o.dedup();
@@ -72,16 +81,24 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
     let key = if phrase.is_some() { c.word.clone() } else { e.lemma.clone() };
     let first = key.split_whitespace().next().unwrap_or(&key).to_string();
     let t1 = t0.elapsed();
-    let mut occ = store.occurrences(book, &c.word, seg.map(|s| s.id).unwrap_or(0), 3).unwrap_or_default();
+    let mut occ = store
+        .occurrences(book, &c.word, seg.map(|s| s.id).unwrap_or(0), 3)
+        .unwrap_or_default();
     if occ.len() < 3 && first.to_lowercase() != c.word.to_lowercase() {
-        for o in store.occurrences(book, &first, seg.map(|s| s.id).unwrap_or(0), 3).unwrap_or_default() {
+        for o in store
+            .occurrences(book, &first, seg.map(|s| s.id).unwrap_or(0), 3)
+            .unwrap_or_default()
+        {
             if occ.len() < 3 && !occ.iter().any(|x| x.id == o.id) {
                 occ.push(o);
             }
         }
     }
     log::debug!("cartão: dicionário {:?}, ocorrências {:?}", t1, t0.elapsed() - t1);
-    c.occurrences = occ.into_iter().map(|o| (o.text_en, o.text_pt.unwrap_or_else(|| PENDING.into()))).collect();
+    c.occurrences = occ
+        .into_iter()
+        .map(|o| (o.text_en, o.text_pt.unwrap_or_else(|| PENDING.into())))
+        .collect();
     c
 }
 

@@ -29,10 +29,12 @@ impl Rect {
         Rect::new(self.x0.min(o.x0), self.y0.min(o.y0), self.x1.max(o.x1), self.y1.max(o.y1))
     }
     pub fn union_all<'a>(it: impl IntoIterator<Item = &'a Rect>) -> Option<Rect> {
-        it.into_iter().fold(None, |acc: Option<Rect>, r| Some(match acc {
-            None => *r,
-            Some(a) => a.union(r),
-        }))
+        it.into_iter().fold(None, |acc: Option<Rect>, r| {
+            Some(match acc {
+                None => *r,
+                Some(a) => a.union(r),
+            })
+        })
     }
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x0 && x <= self.x1 && y >= self.y0 && y <= self.y1

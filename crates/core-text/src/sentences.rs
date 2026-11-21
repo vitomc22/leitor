@@ -3,10 +3,10 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 const ABBREV: &[&str] = &[
-    "mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "fig", "figs", "eq", "eqs", "no", "nos", "vol", "vols",
-    "ch", "chap", "sec", "sect", "ref", "refs", "tab", "cf", "e.g", "i.e", "vs", "al", "approx", "dept", "ed",
-    "eds", "p", "pp", "art", "gen", "gov", "lt", "col", "capt", "sgt", "rev", "hon", "mt", "ft", "ave", "jan",
-    "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "ex", "viz", "resp", "corp",
+    "mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "fig", "figs", "eq", "eqs", "no", "nos", "vol", "vols", "ch", "chap", "sec", "sect",
+    "ref", "refs", "tab", "cf", "e.g", "i.e", "vs", "al", "approx", "dept", "ed", "eds", "p", "pp", "art", "gen", "gov", "lt", "col",
+    "capt", "sgt", "rev", "hon", "mt", "ft", "ave", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    "ex", "viz", "resp", "corp",
 ];
 
 /// Último token "palavra" antes do ponto final do trecho.
@@ -14,7 +14,10 @@ fn last_token(s: &str) -> &str {
     let t = s.trim_end();
     let t = t.trim_end_matches(['"', '\'', ')', ']']);
     let t = t.strip_suffix('.').unwrap_or(t);
-    let start = t.rfind(|c: char| c.is_whitespace() || c == '(' || c == '"' || c == '[').map(|i| i + 1).unwrap_or(0);
+    let start = t
+        .rfind(|c: char| c.is_whitespace() || c == '(' || c == '"' || c == '[')
+        .map(|i| i + 1)
+        .unwrap_or(0);
     &t[start..]
 }
 
@@ -86,13 +89,22 @@ mod tests {
     }
     #[test]
     fn abbreviations() {
-        assert_eq!(sents("Dr. Smith came. See Fig. 3 for details."), ["Dr. Smith came.", "See Fig. 3 for details."]);
+        assert_eq!(
+            sents("Dr. Smith came. See Fig. 3 for details."),
+            ["Dr. Smith came.", "See Fig. 3 for details."]
+        );
         assert_eq!(sents("Use tools, e.g. Rust. Then stop."), ["Use tools, e.g. Rust.", "Then stop."]);
-        assert_eq!(sents("As noted by Smith et al. The result holds."), ["As noted by Smith et al. The result holds."]);
+        assert_eq!(
+            sents("As noted by Smith et al. The result holds."),
+            ["As noted by Smith et al. The result holds."]
+        );
     }
     #[test]
     fn initials_and_numbers() {
-        assert_eq!(sents("J. R. R. Tolkien wrote it. Pi is 3.14 roughly."), ["J. R. R. Tolkien wrote it.", "Pi is 3.14 roughly."]);
+        assert_eq!(
+            sents("J. R. R. Tolkien wrote it. Pi is 3.14 roughly."),
+            ["J. R. R. Tolkien wrote it.", "Pi is 3.14 roughly."]
+        );
     }
     #[test]
     fn quotes() {

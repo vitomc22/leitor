@@ -24,7 +24,12 @@ use shared::{Paths, Shared};
 pub fn device_params() -> (usize, usize, bool) {
     let ram_kb: u64 = std::fs::read_to_string("/proc/meminfo")
         .ok()
-        .and_then(|s| s.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok()))
+        .and_then(|s| {
+            s.lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse().ok())
+        })
         .unwrap_or(3_000_000);
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let budget = (64 * 1024 * 1024).min((ram_kb as usize * 1024) / 24);
@@ -75,7 +80,11 @@ pub fn start(paths: Paths, dpr: f32, assets: impl FnOnce(&Paths) -> anyhow::Resu
     if let Some(path) = host::add_arg() {
         use std::os::fd::IntoRawFd;
         match std::fs::File::open(&path) {
-            Ok(f) => events::post(events::SysMsg::BookPicked { fd: f.into_raw_fd(), uri: format!("file://{path}"), name: path.rsplit('/').next().unwrap_or("").into() }),
+            Ok(f) => events::post(events::SysMsg::BookPicked {
+                fd: f.into_raw_fd(),
+                uri: format!("file://{path}"),
+                name: path.rsplit('/').next().unwrap_or("").into(),
+            }),
             Err(e) => log::error!("add {path}: {e}"),
         }
     }

@@ -55,7 +55,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { contrast: 0, thicken: false, whiten: false, autocrop: true, theme: 0, reflow_font: 24 }
+        Settings {
+            contrast: 0,
+            thicken: false,
+            whiten: false,
+            autocrop: true,
+            theme: 0,
+            reflow_font: 24,
+        }
     }
 }
 
@@ -63,7 +70,9 @@ impl Settings {
     fn load(p: &std::path::Path) -> Settings {
         let d = Settings::default();
         let Ok(t) = std::fs::read_to_string(p) else { return d };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else { return d };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else {
+            return d;
+        };
         let i = |k: &str, def: i32| v.get(k).and_then(|x| x.as_i64()).map(|x| x as i32).unwrap_or(def);
         let b = |k: &str, def: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(def);
         Settings {
@@ -127,8 +136,15 @@ struct Disp {
 #[derive(Clone, Debug, PartialEq)]
 enum CardState {
     None,
-    Word { word: String, seg: Option<usize>, phrase: Option<Vec<String>> },
-    Sentence { a: usize, b: usize },
+    Word {
+        word: String,
+        seg: Option<usize>,
+        phrase: Option<Vec<String>>,
+    },
+    Sentence {
+        a: usize,
+        b: usize,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -176,7 +192,12 @@ fn now_ms(t0: Instant) -> u64 {
 }
 
 fn ubox(r: &Rect) -> UiBox {
-    UiBox { x: r.x0, y: r.y0, w: r.w(), h: r.h() }
+    UiBox {
+        x: r.x0,
+        y: r.y0,
+        w: r.w(),
+        h: r.h(),
+    }
 }
 
 pub fn install(ui: &AppWindow, sh: Arc<Shared>, renderer: Renderer, dpr: f32) -> anyhow::Result<()> {
@@ -330,11 +351,12 @@ impl Ctl {
         let Some(ui) = self.ui.upgrade() else { return };
         ui.set_toast(t.into());
         let w = self.ui.clone();
-        self.toast_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(2600), move || {
-            if let Some(ui) = w.upgrade() {
-                ui.set_toast("".into());
-            }
-        });
+        self.toast_timer
+            .start(slint::TimerMode::SingleShot, Duration::from_millis(2600), move || {
+                if let Some(ui) = w.upgrade() {
+                    ui.set_toast("".into());
+                }
+            });
     }
 
     fn lex(&mut self) -> Option<&lexicon::Lexicon> {
@@ -445,7 +467,11 @@ impl Ctl {
             })
             .collect();
         ui.set_books(ModelRc::new(VecModel::from(items)));
-        let info = if !self.sh.assets_ready.load(Ordering::SeqCst) { "Preparando dicionário e tradutor (primeira execução)…" } else { "" };
+        let info = if !self.sh.assets_ready.load(Ordering::SeqCst) {
+            "Preparando dicionário e tradutor (primeira execução)…"
+        } else {
+            ""
+        };
         ui.set_library_info(info.into());
     }
 
@@ -471,11 +497,14 @@ impl Ctl {
     fn save_position(&mut self) {
         if let Some(b) = &self.book {
             let _ = self.store.set_last_page(b.id, self.page);
-            let _ = self.store.set_view_mode(b.id, match self.mode {
-                1 => "reflow_en",
-                2 => "reflow_pt",
-                _ => "pdf",
-            });
+            let _ = self.store.set_view_mode(
+                b.id,
+                match self.mode {
+                    1 => "reflow_en",
+                    2 => "reflow_pt",
+                    _ => "pdf",
+                },
+            );
         }
     }
 
@@ -487,9 +516,17 @@ impl Ctl {
             self.toast(&format!("{e:#}"));
             return;
         }
-        let sizes: Vec<(f32, f32)> = (0..b.page_count).map(|p| self.store.page_size(id, p).unwrap_or((595.0, 842.0))).collect();
+        let sizes: Vec<(f32, f32)> = (0..b.page_count)
+            .map(|p| self.store.page_size(id, p).unwrap_or((595.0, 842.0)))
+            .collect();
         let crop = self.store.crop(id).ok().flatten();
-        self.book = Some(OpenBook { id, title: b.title.clone(), pages: b.page_count, sizes, crop });
+        self.book = Some(OpenBook {
+            id,
+            title: b.title.clone(),
+            pages: b.page_count,
+            sizes,
+            crop,
+        });
         self.mode = match b.view_mode.as_str() {
             "reflow_en" => 1,
             "reflow_pt" => 2,
@@ -611,7 +648,14 @@ impl Ctl {
                 .segs
                 .iter()
                 .enumerate()
-                .flat_map(|(i, s)| s.spans.iter().map(move |sp| HitWord { rect: sp.bbox, seg: i, start: sp.start, end: sp.end }))
+                .flat_map(|(i, s)| {
+                    s.spans.iter().map(move |sp| HitWord {
+                        rect: sp.bbox,
+                        seg: i,
+                        start: sp.start,
+                        end: sp.end,
+                    })
+                })
                 .collect();
         }
         self.update_highlights();
@@ -624,7 +668,12 @@ impl Ctl {
         let v = self.view.visible_region();
         let (mw, mh) = (v.w() * 0.5, v.h() * 0.5);
         let c = self.view.crop;
-        Rect::new((v.x0 - mw).max(c.x0), (v.y0 - mh).max(c.y0), (v.x1 + mw).min(c.x1), (v.y1 + mh).min(c.y1))
+        Rect::new(
+            (v.x0 - mw).max(c.x0),
+            (v.y0 - mh).max(c.y0),
+            (v.x1 + mw).min(c.x1),
+            (v.y1 + mh).min(c.y1),
+        )
     }
 
     fn request_render(&mut self) {
@@ -634,7 +683,15 @@ impl Ctl {
         if self.mode == 0 {
             let region = self.render_region_for_view();
             let scale = self.view.scale() * self.dpr;
-            self.renderer.send(RenderReq::Pdf { id: self.req_id, book: b.id, page: self.page, region, scale, fx, prefetch: false });
+            self.renderer.send(RenderReq::Pdf {
+                id: self.req_id,
+                book: b.id,
+                page: self.page,
+                region,
+                scale,
+                fx,
+                prefetch: false,
+            });
         } else {
             let (vw, _) = self.view_size();
             self.renderer.send(RenderReq::Reflow {
@@ -680,13 +737,29 @@ impl Ctl {
         let (w, h) = (o.gray.w as f32, o.gray.h as f32);
         if self.mode == 0 {
             let region = self.render_region_for_view();
-            self.disp = Some(Disp { gray: o.gray, region, scale: self.view.scale() * self.dpr });
+            self.disp = Some(Disp {
+                gray: o.gray,
+                region,
+                scale: self.view.scale() * self.dpr,
+            });
         } else {
             self.reflow_h = h / self.dpr;
             if let Some(words) = o.words {
-                self.hit = words.into_iter().map(|w| HitWord { rect: w.rect, seg: w.seg, start: w.start, end: w.end }).collect();
+                self.hit = words
+                    .into_iter()
+                    .map(|w| HitWord {
+                        rect: w.rect,
+                        seg: w.seg,
+                        start: w.start,
+                        end: w.end,
+                    })
+                    .collect();
             }
-            self.disp = Some(Disp { gray: o.gray, region: Rect::new(0.0, 0.0, w, h), scale: 1.0 });
+            self.disp = Some(Disp {
+                gray: o.gray,
+                region: Rect::new(0.0, 0.0, w, h),
+                scale: 1.0,
+            });
         }
         ui.set_page_image(Image::from_rgba8(o.rgba));
         self.place_image();
@@ -694,7 +767,16 @@ impl Ctl {
             let c = self.view.crop;
             log::info!(
                 "VIEW page={} crop={},{},{},{} scale={} pan={},{} dpr={} render_ms={:.0}",
-                self.page, c.x0, c.y0, c.x1, c.y1, self.view.scale(), self.view.pan_x, self.view.pan_y, self.dpr, o.ms
+                self.page,
+                c.x0,
+                c.y0,
+                c.x1,
+                c.y1,
+                self.view.scale(),
+                self.view.pan_x,
+                self.view.pan_y,
+                self.dpr,
+                o.ms
             );
         }
         self.update_highlights();
@@ -748,7 +830,11 @@ impl Ctl {
     fn word_text(&self, i: usize) -> String {
         let h = &self.hit[i];
         let s = &self.segs[h.seg];
-        let t = if self.mode == 2 { s.text_pt.as_deref().unwrap_or(&s.text_en) } else { &s.text_en };
+        let t = if self.mode == 2 {
+            s.text_pt.as_deref().unwrap_or(&s.text_en)
+        } else {
+            &s.text_en
+        };
         t.get(h.start as usize..h.end as usize).unwrap_or("").to_string()
     }
 
@@ -764,8 +850,18 @@ impl Ctl {
             if a < self.hit.len() && b < self.hit.len() {
                 let ra = self.to_screen(&self.hit[a].rect);
                 let rb = self.to_screen(&self.hit[b].rect);
-                ha = Some(UiBox { x: ra.x0, y: ra.y1, w: 0.0, h: 0.0 });
-                hb = Some(UiBox { x: rb.x1, y: rb.y1, w: 0.0, h: 0.0 });
+                ha = Some(UiBox {
+                    x: ra.x0,
+                    y: ra.y1,
+                    w: 0.0,
+                    h: 0.0,
+                });
+                hb = Some(UiBox {
+                    x: rb.x1,
+                    y: rb.y1,
+                    w: 0.0,
+                    h: 0.0,
+                });
             }
         } else if let CardState::Word { seg: Some(_), .. } = &self.card {
             // Destaque da palavra tocada é feito em select_word.
@@ -805,7 +901,11 @@ impl Ctl {
         if self.mode != 0 || self.book.is_none() {
             return;
         }
-        let z = if d > 0 { (self.view.zoom * 1.5).min(4.0) } else { (self.view.zoom / 1.5).max(1.0) };
+        let z = if d > 0 {
+            (self.view.zoom * 1.5).min(4.0)
+        } else {
+            (self.view.zoom / 1.5).max(1.0)
+        };
         let (vw, vh) = self.view_size();
         self.view.set_zoom(z, vw / 2.0, vh / 3.0);
         self.place_image();
@@ -995,7 +1095,11 @@ impl Ctl {
                     self.update_highlights();
                     let w = self.word_text(i);
                     self.card_prev = CardState::None;
-                    self.show_card(CardState::Word { word: w, seg: Some(self.hit[i].seg), phrase: None });
+                    self.show_card(CardState::Word {
+                        word: w,
+                        seg: Some(self.hit[i].seg),
+                        phrase: None,
+                    });
                 }
             }
             None => {
@@ -1039,12 +1143,20 @@ impl Ctl {
             let found = self.lex().and_then(|l| l.lookup_phrase(&refs).ok().flatten()).is_some();
             if found {
                 self.card_prev = CardState::Sentence { a, b };
-                self.show_card(CardState::Word { word: words.join(" "), seg: Some(self.hit[a].seg), phrase: Some(words) });
+                self.show_card(CardState::Word {
+                    word: words.join(" "),
+                    seg: Some(self.hit[a].seg),
+                    phrase: Some(words),
+                });
                 return;
             }
         }
         if words.len() == 1 && self.mode != 2 {
-            self.show_card(CardState::Word { word: words[0].clone(), seg: Some(self.hit[a].seg), phrase: None });
+            self.show_card(CardState::Word {
+                word: words[0].clone(),
+                seg: Some(self.hit[a].seg),
+                phrase: None,
+            });
             return;
         }
         self.show_card(CardState::Sentence { a, b });
@@ -1074,12 +1186,21 @@ impl Ctl {
                 }
             }
         }
-        let g = GrayImage { w: sw as u32, h: shh as u32, px };
+        let g = GrayImage {
+            w: sw as u32,
+            h: shh as u32,
+            px,
+        };
         ui.set_magnifier_image(Image::from_rgba8(crate::render::to_rgba(&g, self.settings.fx().theme)));
         let (vw, _) = self.view_size();
         let mx = (x - mw / 2.0).clamp(4.0, vw - mw - 4.0);
         let my = (y - mh - 90.0).max(4.0);
-        ui.set_magnifier_rect(UiBox { x: mx, y: my, w: mw, h: mh });
+        ui.set_magnifier_rect(UiBox {
+            x: mx,
+            y: my,
+            w: mw,
+            h: mh,
+        });
         ui.set_magnifier(true);
     }
 
@@ -1123,7 +1244,11 @@ impl Ctl {
             return;
         }
         let (_, vh) = self.view_size();
-        let total_h = self.ui.upgrade().map(|u| u.window().size().to_logical(u.window().scale_factor()).height).unwrap_or(vh);
+        let total_h = self
+            .ui
+            .upgrade()
+            .map(|u| u.window().size().to_logical(u.window().scale_factor()).height)
+            .unwrap_or(vh);
         let card_top = total_h * 0.5 - 12.0;
         let top = self.to_screen(&self.hit[a].rect).y0;
         let bottom = self.to_screen(&self.hit[b].rect).y1;
@@ -1167,7 +1292,16 @@ impl Ctl {
                 ui.set_card_translations(wc.translations.into());
                 ui.set_card_definition(wc.definition.into());
                 ui.set_card_definition_label(wc.definition_label.into());
-                let pairs = |v: Vec<(String, String)>| ModelRc::new(VecModel::from(v.into_iter().map(|(en, pt)| Pair { en: en.into(), pt: pt.into() }).collect::<Vec<_>>()));
+                let pairs = |v: Vec<(String, String)>| {
+                    ModelRc::new(VecModel::from(
+                        v.into_iter()
+                            .map(|(en, pt)| Pair {
+                                en: en.into(),
+                                pt: pt.into(),
+                            })
+                            .collect::<Vec<_>>(),
+                    ))
+                };
                 ui.set_card_examples(pairs(wc.examples));
                 ui.set_card_occurrences(pairs(wc.occurrences));
                 ui.set_card_footer_pt(wc.footer_pt.into());
@@ -1198,8 +1332,16 @@ impl Ctl {
                 let font = SANS.with(|f| f.clone());
                 let width = ui.get_card_chip_area_width();
                 let (pos, h) = ui_logic::reflow::chips(&font, 20.0, &refs, width, 10.0, 6.0, 44.0);
-                let chips: Vec<WordChip> =
-                    pos.iter().zip(&words).map(|((x, y, w), t)| WordChip { text: t.clone().into(), x: *x, y: *y, w: *w }).collect();
+                let chips: Vec<WordChip> = pos
+                    .iter()
+                    .zip(&words)
+                    .map(|((x, y, w), t)| WordChip {
+                        text: t.clone().into(),
+                        x: *x,
+                        y: *y,
+                        w: *w,
+                    })
+                    .collect();
                 ui.set_card_chips(ModelRc::new(VecModel::from(chips)));
                 ui.set_card_chips_height(h);
                 ui.set_card_sentence_pt(pt.into());
@@ -1220,7 +1362,11 @@ impl Ctl {
             _ => None,
         };
         self.card_prev = self.card.clone();
-        self.show_card(CardState::Word { word: chip.text.to_string(), seg, phrase: None });
+        self.show_card(CardState::Word {
+            word: chip.text.to_string(),
+            seg,
+            phrase: None,
+        });
     }
 }
 
