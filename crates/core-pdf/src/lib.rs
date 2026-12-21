@@ -245,13 +245,27 @@ fn worker(pdfium: &'static Pdfium, hi: Receiver<Req>, lo: Receiver<Req>) {
     }
 }
 
-fn open_doc(pdfium: &'static Pdfium, file: File) -> Result<(PdfDocument<'static>, DocInfo)> {
-    let doc = pdfium.load_pdf_from_reader(file, None).map_err(|e| match e {
+/// Traduz o erro do pdfium para uma mensagem que o leitor entende.
+fn open_error(e: PdfiumError) -> anyhow::Error {
+    match e {
         PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
             anyhow!("PDF protegido por senha — não suportado")
         }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => {
+            anyhow!("o arquivo não parece ser um PDF válido")
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FileError) => {
+            anyhow!("não foi possível ler o arquivo PDF")
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::SecurityError) => {
+            anyhow!("este PDF tem restrições de segurança que impedem a abertura")
+        }
         e => anyhow!("não foi possível abrir o PDF: {e:?}"),
-    })?;
+    }
+}
+
+fn open_doc(pdfium: &'static Pdfium, file: File) -> Result<(PdfDocument<'static>, DocInfo)> {
+    let doc = pdfium.load_pdf_from_reader(file, None).map_err(open_error)?;
     let pages = doc.pages();
     let n = pages.len() as u32;
     let mut sizes = Vec::with_capacity(n as usize);
@@ -522,5 +536,16 @@ mod cover_tests {
             px: vec![255u8; 10 * 10 * 4],
         };
         assert!(has_visual_cover(&pt, &white));
+    }
+
+    #[test]
+    fn open_errors_are_human_readable() {
+        let msg = |e: PdfiumInternalError| open_error(PdfiumError::PdfiumLibraryInternalError(e)).to_string();
+        assert_eq!(msg(PdfiumInternalError::FormatError), "o arquivo não parece ser um PDF válido");
+        assert_eq!(msg(PdfiumInternalError::PasswordError), "PDF protegido por senha — não suportado");
+        assert_eq!(msg(PdfiumInternalError::FileError), "não foi possível ler o arquivo PDF");
+        assert!(msg(PdfiumInternalError::SecurityError).contains("segurança"));
+        // Erros desconhecidos mantêm o detalhe técnico para depuração.
+        assert!(msg(PdfiumInternalError::Unknown).starts_with("não foi possível abrir o PDF:"));
     }
 }
