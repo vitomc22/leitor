@@ -1,5 +1,7 @@
 /target
 /android/build
-*.apk
-*.idsig
+/android/.gradle
+/android/app/build
+/android/local.properties
+/android/.kotlin
 /testdata/out

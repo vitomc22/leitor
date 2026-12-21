@@ -1,4 +1,4 @@
-//! Threads de fundo: preparação (extração, capa, recorte, OCR) e tradução.
+//! Threads de fundo: preparação (extração, capa, recorte, OCR) e tradução Bergamot.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -6,32 +6,27 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use core_pdf::analyze::analyze;
+use core_pdf::{has_visual_cover, RgbaImage};
 use core_text::{LayoutOpts, Rect};
+use serde_json::json;
 use store::Store;
 use translate::queue::{step, translate_now, Step};
 use translate::Translator;
 
-use crate::events::{to_ui, UiMsg};
 use crate::shared::Shared;
 
-pub const COVER_W: u32 = 152;
+pub const COVER_W: u32 = 420;
 
-pub fn encode_cover(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(px.len() + 4);
-    v.extend_from_slice(&(w as u16).to_le_bytes());
-    v.extend_from_slice(&(h as u16).to_le_bytes());
-    v.extend_from_slice(px);
-    v
-}
-
-pub fn decode_cover(b: &[u8]) -> Option<(u32, u32, &[u8])> {
-    if b.len() < 4 {
-        return None;
+pub fn encode_png(img: &RgbaImage) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, img.w, img.h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header()?;
+        w.write_image_data(&img.px)?;
     }
-    let w = u16::from_le_bytes([b[0], b[1]]) as u32;
-    let h = u16::from_le_bytes([b[2], b[3]]) as u32;
-    let px = &b[4..];
-    (px.len() == (w * h) as usize).then_some((w, h, px))
+    Ok(out)
 }
 
 fn lexicon(sh: &Shared) -> Option<lexicon::Lexicon> {
@@ -69,13 +64,29 @@ pub fn prepare_page(sh: &Shared, store: &Store, lex: Option<&lexicon::Lexicon>, 
     Ok(())
 }
 
-fn ensure_cover(sh: &Shared, store: &Store, book: i64) -> Result<()> {
-    if store.cover(book)?.is_some() {
-        return Ok(());
+/// Inspeciona a página 0 em cores: se for uma capa visual real, salva PNG ('pdf');
+/// senão marca como 'missing' para a camada Kotlin buscar online ou gerar capa editorial.
+pub fn inspect_cover(sh: &Shared, store: &Store, book: i64) -> Result<String> {
+    if let Some(b) = store.book(book)? {
+        if store.encoded_cover(book)?.is_some() && b.cover_kind != "none" && b.cover_kind != "missing" {
+            return Ok(b.cover_kind);
+        }
+        if b.cover_kind == "missing" {
+            return Ok("missing".into());
+        }
     }
-    let img = sh.pdf.render(book as u64, 0, COVER_W)?;
-    store.set_cover(book, &encode_cover(img.w, img.h, &img.px))?;
-    Ok(())
+    let pt = sh.pdf.extract(book as u64, 0)?;
+    let rgba = sh.pdf.render_color(book as u64, 0, COVER_W)?;
+    if has_visual_cover(&pt, &rgba) {
+        let png = encode_png(&rgba)?;
+        store.set_cover_with_kind(book, &png, "pdf")?;
+        sh.emit(json!({ "type": "cover_ready", "bookId": book, "kind": "pdf" }));
+        Ok("pdf".into())
+    } else {
+        store.set_cover_kind(book, "missing")?;
+        sh.emit(json!({ "type": "cover_needed", "bookId": book }));
+        Ok("missing".into())
+    }
 }
 
 /// Recorte automático: mediana das caixas de conteúdo de até 15 páginas.
@@ -91,13 +102,12 @@ fn ensure_crop(sh: &Shared, store: &Store, book: i64, pages: u32) -> Result<()> 
         let img = sh.pdf.render(book as u64, p, 300)?;
         if let Some((x0, y0, x1, y1)) = image_fx::content_bbox(&img.px, img.w as usize, img.h as usize, 200) {
             let (w, h) = (img.w as f32, img.h as f32);
-            // Normaliza e converte para a página atual (mesmo tamanho na maioria dos livros).
             boxes.push([x0 as f32 / w * pw, y0 as f32 / h * ph, x1 as f32 / w * pw, y1 as f32 / h * ph]);
         }
     }
     let r = match image_fx::median_box(&boxes) {
         Some(b) => {
-            let m = 6.0; // folga em pontos
+            let m = 6.0;
             Rect::new((b[0] - m).max(0.0), (b[1] - m).max(0.0), b[2] + m, b[3] + m)
         }
         None => {
@@ -140,18 +150,17 @@ fn prep_loop(sh: &Arc<Shared>) -> Result<()> {
                     log::error!("extração p{p}: {e:#}");
                     store.save_page(b.id, p, &[], true, false)?;
                 }
-                if p == 0 || b.id == cur && (p as i64 - around as i64).abs() <= 3 {
-                    to_ui(UiMsg::PageReady { book: b.id, page: p });
+                if p == 0 || (b.id == cur && (p as i64 - around as i64).abs() <= 3) {
+                    sh.emit(json!({ "type": "page_ready", "bookId": b.id, "page": p }));
                 }
-                if p == 0 || store.cover(b.id)?.is_none() {
-                    let _ = ensure_cover(sh, &store, b.id);
+                if p == 0 && b.cover_kind == "none" {
+                    let _ = inspect_cover(sh, &store, b.id);
                 }
                 sh.notify();
                 did = true;
                 break;
             }
             ensure_crop(sh, &store, b.id, b.page_count)?;
-            // OCR: só carregando (ou a pedido), depois do texto nativo traduzido.
             let asked = sh.ocr_now.lock().unwrap().take();
             let prog = store.progress(b.id)?;
             let ocr_page = match asked {
@@ -176,7 +185,7 @@ fn prep_loop(sh: &Arc<Shared>) -> Result<()> {
                             Ok(n) => log::info!("OCR p{p}: {n} segmentos em {:?}", t.elapsed()),
                             Err(e) => log::error!("OCR p{p}: {e:#}"),
                         }
-                        to_ui(UiMsg::PageReady { book: b.id, page: p });
+                        sh.emit(json!({ "type": "page_ready", "bookId": b.id, "page": p }));
                         sh.notify();
                         did = true;
                         break;
@@ -187,11 +196,11 @@ fn prep_loop(sh: &Arc<Shared>) -> Result<()> {
             }
             if prog.pages_done == prog.pages_total && prog.segs_done == prog.segs_total && prog.ocr_pending == 0 {
                 store.set_status(b.id, "ready")?;
-                to_ui(UiMsg::Progress);
+                sh.emit(json!({ "type": "progress", "bookId": b.id }));
             }
         }
         if last_progress.elapsed() > Duration::from_millis(1500) {
-            to_ui(UiMsg::Progress);
+            sh.emit(json!({ "type": "progress" }));
             last_progress = Instant::now();
         }
         if !did {
@@ -250,14 +259,12 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
             sh.wait(&mut gen, Duration::from_secs(2));
             continue;
         }
-        // Pedidos urgentes (seleção do usuário) ignoram a política de bateria.
         let urgent: Vec<i64> = std::mem::take(&mut *sh.urgent.lock().unwrap());
         let cur = sh.current_book.load(Ordering::SeqCst);
         let book = match store.books_with_untranslated()? {
             v if v.contains(&cur) => Some(cur),
             v => v.first().copied(),
         };
-        // Só carrega o modelo (~200 MB) quando há trabalho.
         if !urgent.is_empty() || (book.is_some() && sh.may_translate()) {
             if engine.is_none() {
                 let t = Instant::now();
@@ -268,7 +275,7 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
                     }
                     Err(e) => {
                         log::error!("modelo: {e:#}");
-                        to_ui(UiMsg::Toast(format!("Erro ao carregar o tradutor: {e}")));
+                        sh.emit(json!({ "type": "toast", "message": format!("Erro ao carregar o tradutor: {e}") }));
                         sh.wait(&mut gen, Duration::from_secs(60));
                         continue;
                     }
@@ -281,21 +288,17 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
                 log::error!("urgente: {e:#}");
             }
             if let Some(s) = urgent.first().and_then(|id| store.segment(*id).ok().flatten()) {
-                to_ui(UiMsg::Translated {
-                    book: sh.current_book.load(Ordering::SeqCst),
-                    page: s.page_no,
-                });
+                sh.emit(json!({ "type": "translated", "bookId": sh.current_book.load(Ordering::SeqCst), "page": s.page_no }));
             }
             continue;
         }
         let Some(book) = book else {
-            // Sem trabalho: libera os ~200 MB do tradutor.
             if engine.is_some() {
                 engine = None;
                 log::info!("tradutor descarregado (sem trabalho)");
             }
             if service_state != 0 {
-                crate::host::service("", 0, 0);
+                sh.host.on_service("", 0, 0);
                 service_state = 0;
             }
             sh.wait(&mut gen, Duration::from_secs(30));
@@ -305,7 +308,7 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
         if !sh.may_translate() {
             engine = None;
             if service_state != 2 {
-                crate::host::service(&title, 0, 2);
+                sh.host.on_service(&title, 0, 2);
                 service_state = 2;
             }
             sh.wait(&mut gen, Duration::from_secs(30));
@@ -320,7 +323,7 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
         match step(&store, tr, book, around, 150) {
             Ok(Step::Translated { page, .. }) => {
                 if book == cur {
-                    to_ui(UiMsg::Translated { book, page });
+                    sh.emit(json!({ "type": "translated", "bookId": book, "page": page }));
                 }
             }
             Ok(Step::Idle) => {}
@@ -331,10 +334,10 @@ fn translate_loop(sh: &Arc<Shared>) -> Result<()> {
         }
         if last_service.elapsed() > Duration::from_secs(3) {
             let pct = (store.progress(book)?.fraction() * 100.0) as i32;
-            crate::host::service(&title, pct, 1);
+            sh.host.on_service(&title, pct, 1);
             service_state = 1;
             last_service = Instant::now();
-            to_ui(UiMsg::Progress);
+            sh.emit(json!({ "type": "progress", "bookId": book, "pct": pct }));
         }
     }
     Ok(())

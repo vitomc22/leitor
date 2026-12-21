@@ -35,9 +35,10 @@ truth = json.load(open(sys.argv[1]))["pages"][0]["words"]
 v = dict(re.findall(r"(\w+)=([^ ]+)", sys.argv[2]))
 cx0, cy0, _, _ = map(float, v["crop"].split(","))
 s = float(v["scale"]); px, py = map(float, v["pan"].split(",")); dpr = float(v["dpr"])
+ox, oy = map(float, v.get("origin", "0,0").split(","))
 w = truth[2]
-x = ((w["x0"] + w["x1"]) / 2 - cx0) * s + px
-y = ((w["y0"] + w["y1"]) / 2 - cy0) * s + py
+x = ((w["x0"] + w["x1"]) / 2 - cx0) * s + px + ox
+y = ((w["y0"] + w["y1"]) / 2 - cy0) * s + py + oy
 print(int(x * dpr), int(y * dpr), w["t"])
 PY
 )

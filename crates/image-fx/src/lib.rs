@@ -16,6 +16,8 @@ pub enum Theme {
     Sepia,
     /// Branco no preto.
     Inverted,
+    /// Noturno "Lumina": texto claro e frio sobre grafite.
+    Night,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +141,7 @@ pub fn to_rgba(px: &[u8], theme: Theme, out: &mut Vec<u8>) {
         Theme::Paper => ([0.0; 3], [255.0; 3]),
         Theme::Sepia => ([38.0, 22.0, 8.0], [246.0, 236.0, 210.0]),
         Theme::Inverted => ([255.0; 3], [0.0; 3]),
+        Theme::Night => ([205.0, 207.0, 213.0], [12.0, 15.0, 19.0]),
     };
     let mut lut = [[0u8; 4]; 256];
     for (i, e) in lut.iter_mut().enumerate() {

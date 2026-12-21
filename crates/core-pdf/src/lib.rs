@@ -23,6 +23,14 @@ pub struct GrayImage {
     pub px: Vec<u8>,
 }
 
+/// Bitmap colorido RGBA8888 (4 bytes por pixel, sem padding).
+#[derive(Clone)]
+pub struct RgbaImage {
+    pub w: u32,
+    pub h: u32,
+    pub px: Vec<u8>,
+}
+
 impl GrayImage {
     pub fn new(w: u32, h: u32, fill: u8) -> Self {
         GrayImage {
@@ -49,6 +57,7 @@ pub struct PageText {
 pub struct DocInfo {
     pub page_count: u32,
     pub title: Option<String>,
+    pub author: Option<String>,
     /// Tamanho (largura, altura) em pontos de cada página.
     pub sizes: Vec<(f32, f32)>,
 }
@@ -64,12 +73,19 @@ enum Req {
     Close {
         id: DocId,
     },
-    /// Renderiza a página inteira com largura `w` px.
+    /// Renderiza a página inteira em cinza com largura `w` px.
     Render {
         id: DocId,
         page: u32,
         w: u32,
         reply: Sender<Result<GrayImage>>,
+    },
+    /// Renderiza a página inteira em cores (RGBA) com largura `w` px.
+    RenderColor {
+        id: DocId,
+        page: u32,
+        w: u32,
+        reply: Sender<Result<RgbaImage>>,
     },
     /// Renderiza uma região (em pontos) da página na escala `scale` (px/pt).
     RenderRegion {
@@ -128,6 +144,12 @@ impl PdfEngine {
     pub fn render(&self, id: DocId, page: u32, w: u32) -> Result<GrayImage> {
         let (tx, rx) = channel();
         self.hi.send(Req::Render { id, page, w, reply: tx })?;
+        rx.recv()?
+    }
+
+    pub fn render_color(&self, id: DocId, page: u32, w: u32) -> Result<RgbaImage> {
+        let (tx, rx) = channel();
+        self.hi.send(Req::RenderColor { id, page, w, reply: tx })?;
         rx.recv()?
     }
 
@@ -192,6 +214,13 @@ fn worker(pdfium: &'static Pdfium, hi: Receiver<Req>, lo: Receiver<Req>) {
                     .and_then(|d| render(d, page, w));
                 let _ = reply.send(r);
             }
+            Req::RenderColor { id, page, w, reply } => {
+                let r = docs
+                    .get(&id)
+                    .ok_or_else(|| anyhow!("doc {id} fechado"))
+                    .and_then(|d| render_color(d, page, w));
+                let _ = reply.send(r);
+            }
             Req::RenderRegion {
                 id,
                 page,
@@ -234,13 +263,19 @@ fn open_doc(pdfium: &'static Pdfium, file: File) -> Result<(PdfDocument<'static>
     let title = doc
         .metadata()
         .get(PdfDocumentMetadataTagType::Title)
-        .map(|t| t.value().to_string())
-        .filter(|t| !t.trim().is_empty());
+        .map(|t| t.value().trim().to_string())
+        .filter(|t| !t.is_empty());
+    let author = doc
+        .metadata()
+        .get(PdfDocumentMetadataTagType::Author)
+        .map(|t| t.value().trim().to_string())
+        .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("unknown"));
     Ok((
         doc,
         DocInfo {
             page_count: n,
             title,
+            author,
             sizes,
         },
     ))
@@ -259,6 +294,68 @@ fn gray_from_bitmap(bmp: &PdfBitmap) -> GrayImage {
         px.extend(row.chunks_exact(4).map(|p| p[1]));
     }
     GrayImage { w, h, px }
+}
+
+fn rgba_from_bitmap(bmp: &PdfBitmap) -> RgbaImage {
+    let w = bmp.width() as u32;
+    let h = bmp.height() as u32;
+    let raw = bmp.as_raw_bytes();
+    let stride = if h > 0 { raw.len() / h as usize } else { 0 };
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h as usize {
+        let row = &raw[y * stride..y * stride + w as usize * 4];
+        for p in row.chunks_exact(4) {
+            px.extend_from_slice(&[p[2], p[1], p[0], 255]);
+        }
+    }
+    RgbaImage { w, h, px }
+}
+
+fn render_color(doc: &PdfDocument, page: u32, w: u32) -> Result<RgbaImage> {
+    let t = Instant::now();
+    let p = doc.pages().get(page as PdfPageIndex).map_err(|e| anyhow!("{e:?}"))?;
+    let cfg = PdfRenderConfig::new()
+        .set_target_width(w as Pixels)
+        .set_format(PdfBitmapFormat::BGRx)
+        .render_form_data(false)
+        .render_annotations(true);
+    let bmp = p.render_with_config(&cfg).map_err(|e| anyhow!("{e:?}"))?;
+    let img = rgba_from_bitmap(&bmp);
+    log::debug!("render_color p{page} {}x{} em {:?}", img.w, img.h, t.elapsed());
+    Ok(img)
+}
+
+/// Detecta se a página 0 de um PDF tem arte visual de capa real (e não apenas
+/// uma página branca com texto/folha de rosto).
+pub fn has_visual_cover(page_text: &PageText, rgba: &RgbaImage) -> bool {
+    let page_area = page_text.width * page_text.height;
+    if page_area > 1.0 {
+        for fig in &page_text.figures {
+            if fig.w() * fig.h() / page_area >= 0.30 {
+                return true;
+            }
+        }
+    }
+    let total = (rgba.w as usize) * (rgba.h as usize);
+    if total == 0 || rgba.px.len() < total * 4 {
+        return false;
+    }
+    let mut non_white = 0usize;
+    let mut colorful = 0usize;
+    for p in rgba.px.chunks_exact(4) {
+        let (r, g, b) = (p[0], p[1], p[2]);
+        if !(r > 232 && g > 232 && b > 232) {
+            non_white += 1;
+        }
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        if max_c - min_c >= 24 {
+            colorful += 1;
+        }
+    }
+    let non_white_frac = non_white as f32 / total as f32;
+    let colorful_frac = colorful as f32 / total as f32;
+    non_white_frac >= 0.28 || colorful_frac >= 0.08
 }
 
 fn render(doc: &PdfDocument, page: u32, w: u32) -> Result<GrayImage> {
@@ -368,4 +465,62 @@ fn extract(doc: &PdfDocument, page: u32) -> Result<PageText> {
         chars,
         figures,
     })
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::*;
+
+    fn blank_page() -> PageText {
+        PageText {
+            width: 595.0,
+            height: 842.0,
+            chars: vec![],
+            figures: vec![],
+        }
+    }
+
+    #[test]
+    fn plain_white_text_page_is_not_a_cover() {
+        let mut px = vec![255u8; 100 * 100 * 4];
+        // Simula 8% de texto preto.
+        for i in 0..800 {
+            px[i * 4] = 20;
+            px[i * 4 + 1] = 20;
+            px[i * 4 + 2] = 20;
+        }
+        let img = RgbaImage { w: 100, h: 100, px };
+        assert!(!has_visual_cover(&blank_page(), &img));
+    }
+
+    #[test]
+    fn colorful_or_dark_cover_is_detected() {
+        let mut px = vec![255u8; 100 * 100 * 4];
+        for i in 0..1200 {
+            px[i * 4] = 30;
+            px[i * 4 + 1] = 110;
+            px[i * 4 + 2] = 160;
+        }
+        let img = RgbaImage { w: 100, h: 100, px };
+        assert!(has_visual_cover(&blank_page(), &img));
+
+        let dark = RgbaImage {
+            w: 100,
+            h: 100,
+            px: vec![24u8; 100 * 100 * 4],
+        };
+        assert!(has_visual_cover(&blank_page(), &dark));
+    }
+
+    #[test]
+    fn large_embedded_figure_counts_as_cover() {
+        let mut pt = blank_page();
+        pt.figures.push(Rect::new(0.0, 0.0, 400.0, 600.0));
+        let white = RgbaImage {
+            w: 10,
+            h: 10,
+            px: vec![255u8; 10 * 10 * 4],
+        };
+        assert!(has_visual_cover(&pt, &white));
+    }
 }

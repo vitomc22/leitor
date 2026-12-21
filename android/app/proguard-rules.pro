@@ -1,0 +1,3 @@
+-keep class br.leitor.engine.** { *; }
+-keep class br.leitor.MainActivity { *; }
+-keep class br.leitor.TranslateService { *; }

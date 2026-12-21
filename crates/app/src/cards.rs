@@ -6,6 +6,10 @@ use store::{SegRow, Store};
 #[derive(Default, Clone, Debug)]
 pub struct WordCard {
     pub word: String,
+    /// Forma de dicionário (ou a expressão) — chave do vocabulário salvo.
+    pub lemma: String,
+    /// Classe gramatical em PT (só a principal).
+    pub pos: String,
     pub pos_line: String,
     pub translations: String,
     pub definition: String,
@@ -22,6 +26,7 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
         word: lexicon::clean_word(word),
         ..Default::default()
     };
+    c.lemma = c.word.clone();
     if let Some(s) = seg {
         c.footer_pt = s.text_pt.clone().unwrap_or_else(|| PENDING.into());
     }
@@ -42,7 +47,8 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
         c.definition = "Palavra não encontrada no dicionário.".into();
         return c;
     };
-    let mut pos = pos_pt(&e.pos).to_string();
+    c.pos = pos_pt(&e.pos).to_string();
+    let mut pos = c.pos.clone();
     if e.lemma.to_lowercase() != c.word.to_lowercase() {
         pos.push_str(&format!(" · forma de \"{}\"", e.lemma));
     }
@@ -79,6 +85,7 @@ pub fn word_card(lex: Option<&Lexicon>, store: &Store, book: i64, word: &str, ph
     }
     c.examples = look.examples.clone();
     let key = if phrase.is_some() { c.word.clone() } else { e.lemma.clone() };
+    c.lemma = key.clone();
     let first = key.split_whitespace().next().unwrap_or(&key).to_string();
     let t1 = t0.elapsed();
     let mut occ = store

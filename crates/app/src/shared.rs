@@ -1,19 +1,19 @@
-//! Estado compartilhado entre a UI e os workers.
+//! Estado compartilhado entre a camada JNI (Kotlin) e os workers Rust.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
-use core_pdf::PdfEngine;
+use core_pdf::{GrayImage, PdfEngine};
+use core_text::Rect;
 
-pub static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
-static INIT_BATTERY: Mutex<Option<(i32, bool)>> = Mutex::new(None);
-
-pub fn set_initial_battery(level: i32, charging: bool) {
-    *INIT_BATTERY.lock().unwrap() = Some((level, charging));
+pub trait HostCallbacks: Send + Sync {
+    fn open_uri(&self, uri: &str) -> Result<std::fs::File>;
+    fn on_event(&self, json: &str);
+    fn on_service(&self, title: &str, pct: i32, state: i32);
 }
 
 #[derive(Clone, Debug)]
@@ -23,7 +23,6 @@ pub struct Paths {
     pub lexicon: PathBuf,
     pub model: PathBuf,
     pub ocr: PathBuf,
-    /// Pasta acessível por adb (bench, PDFs de teste).
     pub external: Option<PathBuf>,
     pub pdfium: Option<PathBuf>,
 }
@@ -42,13 +41,74 @@ impl Paths {
     }
 }
 
+pub struct GrayCache {
+    items: Vec<((i64, u32, [i32; 5]), Arc<GrayImage>)>,
+    bytes: usize,
+    budget: usize,
+}
+
+impl GrayCache {
+    pub fn new(budget: usize) -> Self {
+        Self {
+            items: Vec::new(),
+            bytes: 0,
+            budget,
+        }
+    }
+
+    pub fn key(book: i64, page: u32, r: &Rect, scale: f32) -> (i64, u32, [i32; 5]) {
+        (
+            book,
+            page,
+            [
+                r.x0 as i32,
+                r.y0 as i32,
+                r.x1 as i32,
+                r.y1 as i32,
+                (scale * 1000.0) as i32,
+            ],
+        )
+    }
+
+    pub fn get(&mut self, k: &(i64, u32, [i32; 5])) -> Option<Arc<GrayImage>> {
+        let i = self.items.iter().position(|(kk, _)| kk == k)?;
+        let it = self.items.remove(i);
+        let v = it.1.clone();
+        self.items.push(it);
+        Some(v)
+    }
+
+    pub fn put(&mut self, k: (i64, u32, [i32; 5]), v: Arc<GrayImage>) {
+        self.bytes += v.bytes();
+        self.items.push((k, v));
+        while self.bytes > self.budget && self.items.len() > 1 {
+            let (_, old) = self.items.remove(0);
+            self.bytes -= old.bytes();
+        }
+    }
+
+    pub fn evict_book(&mut self, book: i64) {
+        self.items.retain(|((b, _, _), img)| {
+            if *b == book {
+                self.bytes = self.bytes.saturating_sub(img.bytes());
+                false
+            } else {
+                true
+            }
+        });
+    }
+}
+
 pub struct Shared {
     pub paths: Paths,
     pub pdf: PdfEngine,
+    pub host: Arc<dyn HostCallbacks>,
+    pub cache: Mutex<GrayCache>,
     pub current_book: AtomicI64,
     pub current_page: AtomicU32,
     pub battery_level: AtomicI32,
     pub charging: AtomicBool,
+    pub battery_guard: AtomicBool,
     pub assets_ready: AtomicBool,
     pub stop: AtomicBool,
     pub urgent: Mutex<Vec<i64>>,
@@ -60,15 +120,24 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(paths: Paths, pdf: PdfEngine, translate_threads: usize, low_ram: bool) -> Arc<Shared> {
-        let (lvl, ch) = INIT_BATTERY.lock().unwrap().unwrap_or((100, true));
-        let s = Arc::new(Shared {
+    pub fn new(
+        paths: Paths,
+        pdf: PdfEngine,
+        host: Arc<dyn HostCallbacks>,
+        cache_budget: usize,
+        translate_threads: usize,
+        low_ram: bool,
+    ) -> Arc<Shared> {
+        Arc::new(Shared {
             paths,
             pdf,
+            host,
+            cache: Mutex::new(GrayCache::new(cache_budget)),
             current_book: AtomicI64::new(0),
             current_page: AtomicU32::new(0),
-            battery_level: AtomicI32::new(lvl),
-            charging: AtomicBool::new(ch),
+            battery_level: AtomicI32::new(100),
+            charging: AtomicBool::new(true),
+            battery_guard: AtomicBool::new(true),
             assets_ready: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             urgent: Mutex::new(Vec::new()),
@@ -77,9 +146,7 @@ impl Shared {
             wake: (Mutex::new(0), Condvar::new()),
             translate_threads,
             low_ram,
-        });
-        let _ = SHARED.set(s.clone());
-        s
+        })
     }
 
     pub fn set_battery(&self, level: i32, charging: bool) {
@@ -88,9 +155,15 @@ impl Shared {
         self.notify();
     }
 
-    /// Política: traduz se carregando OU bateria > 30%.
+    /// Política padrão: traduz se carregando OU bateria > 30% (ou se guarda desligada).
     pub fn may_translate(&self) -> bool {
-        self.charging.load(Ordering::SeqCst) || self.battery_level.load(Ordering::SeqCst) > 30
+        !self.battery_guard.load(Ordering::SeqCst)
+            || self.charging.load(Ordering::SeqCst)
+            || self.battery_level.load(Ordering::SeqCst) > 30
+    }
+
+    pub fn emit(&self, v: serde_json::Value) {
+        self.host.on_event(&v.to_string());
     }
 
     pub fn notify(&self) {
@@ -99,7 +172,6 @@ impl Shared {
         c.notify_all();
     }
 
-    /// Espera um `notify` (ou o timeout).
     pub fn wait(&self, gen_seen: &mut u64, timeout: Duration) {
         let (m, c) = &self.wake;
         let g = m.lock().unwrap();
@@ -111,13 +183,16 @@ impl Shared {
         *gen_seen = *g;
     }
 
-    /// Garante que o PDF do livro está aberto no pdfium.
     pub fn ensure_open(&self, book: i64, uri: &str) -> Result<()> {
         let mut set = self.open_docs.lock().unwrap();
         if set.contains(&book) {
             return Ok(());
         }
-        let f = crate::host::open_uri(uri)?;
+        let f = if let Some(p) = uri.strip_prefix("file://") {
+            std::fs::File::open(p)?
+        } else {
+            self.host.open_uri(uri)?
+        };
         self.pdf.open(book as u64, f)?;
         set.insert(book);
         Ok(())
@@ -131,5 +206,6 @@ impl Shared {
         if self.open_docs.lock().unwrap().remove(&book) {
             self.pdf.close(book as u64);
         }
+        self.cache.lock().unwrap().evict_book(book);
     }
 }

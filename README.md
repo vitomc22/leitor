@@ -1,49 +1,35 @@
-# Leitor
+# Lumina (Leitor)
 
-Leitor de PDF pessoal para Android (tablet barato), 100% offline, que traduz o livro
-inteiro do inglês para português localmente e explica palavras/frases ao toque.
-Núcleo e UI em Rust; Java mínimo (182 linhas, sem AndroidX). O manifest **não**
-declara `android.permission.INTERNET`.
+Leitor de PDF minimalista em **Android nativo (Kotlin + Jetpack Compose)** com motor
+nativo Rust via JNI para tradução offline EN→PT (Bergamot), dicionário local
+(`lexicon.sqlite`), extração de layout/OCR (`pdfium`, `ocrs`) e revisão espaçada FSRS.
 
-## Usar
+Interface redesenhada com base no protótipo **English Reader UI Redesign (Lumina)** —
+sem dashboards ou estatísticas intrusivas:
 
-- **Adicionar livro**: botão "+ Adicionar livro" (seletor do sistema) ou "Abrir com…" num PDF.
-- **Toque** numa palavra → cartão: classe, lema, 3 traduções, definição, exemplos do
-  Tatoeba, ocorrências no próprio livro e a frase atual traduzida.
-- **Toque longo** → seleciona a frase e mostra a tradução; arraste para estender
-  (com lupa) ou arraste as alças. 2–5 palavras selecionadas tentam expressão do dicionário.
-- **Navegação**: ◀ ▶, swipe horizontal, ou toque nas bordas (15%) fora das palavras.
-- **Modos**: PDF (padrão), Reflow EN, Reflow PT. **Aa**: contraste, engrossar texto,
-  clarear fundo, cortar margens, temas papel/sépia/invertido, tamanho do texto.
-- A tradução roda em segundo plano (notificação) se estiver carregando **ou** com
-  bateria > 30%; retoma sozinha. Páginas escaneadas: OCR ao carregar ou pelo botão.
+- **Biblioteca Minimalista**: saudação discreta, cartão *Continuar Lendo* e estante arejada.
+  Quando o PDF não possui capa visual real, o app busca automaticamente online
+  (Open Library / Google Books, com cache local) ou gera uma capa hardcover editorial
+  minimalista no estilo do protótipo.
+- **Leitor Zen**: leitura em tela cheia nos modos **PDF Original**, **Editorial EN** e
+  **Editorial PT** (1 ou 2 colunas em `Literata`), HUD ocultável, virada de página por
+  swipe/bordas, pronúncia/narração TTS nativa e cartão flutuante ao tocar numa palavra.
+- **Vocabulário Minimalista**: revisão espaçada FSRS em cartão editorial centralizado
+  com citação do livro, áudio e avaliação em 4 níveis (`Repetir`, `Difícil`, `Bom`, `Fácil`).
 
-## Construir
+## Construir e testar
 
 ```bash
-tools/build-bergamot.sh android      # libbergamot_shim.so (uma vez)
-tools/build-bergamot.sh host         # para testes no desktop
-tools/build-apk.sh release           # android/build/leitor.apk
+# Testes Rust (núcleo)
+cargo test --workspace --exclude app
+
+# Testes unitários Kotlin/JVM
+JAVA_HOME=~/.local/jdk/jdk-17.0.21.1+2 ./android/gradlew -p android testDebugUnitTest
+
+# APK release (compila libleitor.so + Gradle assembleRelease → android/build/leitor.apk)
+tools/build-apk.sh release
+
+# Instalar e validar no tablet via ADB
 adb install -r android/build/leitor.apk
-tools/device-smoke.sh                # teste no aparelho
+tools/device-smoke.sh
 ```
-
-Dependências externas em `../leitor-deps/` (veja `docs/bench.md` para as origens):
-pdfium-binaries, bergamot-translator, modelo en→pt da Mozilla, modelos do ocrs e
-`lexicon.sqlite` gerado por `tools/lexicon-builder` a partir dos dumps do kaikki.org
-(en/pt Wiktionary) e do Tatoeba.
-
-## Testes
-
-`cargo test --workspace --exclude app` (desktop): texto/layout, corpus de PDFs com
-gabarito (`tools/make-corpus.py`), golden images, fila retomável, dicionário, OCR.
-O crate `app` compila só para Android (o Slint no Linux exige fontconfig-devel);
-a lógica de UI testável fica em `crates/ui-logic`.
-
-## Estrutura
-
-`crates/core-text` (palavras, colunas, dehifenização, frases, hit-test) ·
-`core-pdf` (pdfium numa thread) · `store` (SQLite+FTS5) · `translate` (FFI Bergamot,
-fila) · `lexicon` · `image-fx` · `ocr` · `ui-logic` · `app` (Slint + plataforma
-Android própria) · `tools/lexicon-builder`.
-Documentos: `docs/device.md`, `docs/bench.md`, `docs/THIRD_PARTY.md`.

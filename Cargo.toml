@@ -14,7 +14,6 @@ lexicon = { path = "crates/lexicon" }
 ocr = { path = "crates/ocr" }
 store = { path = "crates/store" }
 image-fx = { path = "crates/image-fx" }
-ui-logic = { path = "crates/ui-logic" }
 log = "0.4"
 rusqlite = { version = "0.43", features = ["bundled"] }
 unicode-segmentation = "1.12"

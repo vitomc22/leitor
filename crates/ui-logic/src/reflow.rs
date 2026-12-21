@@ -101,7 +101,9 @@ pub fn layout(font: &Font, st: &Style, width: u32, items: &[Item]) -> Laid {
     }
     let mut placed: Vec<Placed> = Vec::new();
     let mut images: Vec<(usize, Rect, u32, u32, &[u8])> = Vec::new();
-    let mut y = st.margin;
+    // Margem vertical não acompanha a lateral (coluna centrada em telas largas).
+    let vmargin = st.margin.min(st.size * 1.6);
+    let mut y = vmargin;
     for it in items {
         match it {
             Item::Para(words) => {
@@ -139,7 +141,7 @@ pub fn layout(font: &Font, st: &Style, width: u32, items: &[Item]) -> Laid {
             }
         }
     }
-    let h = (y + st.margin).ceil().max(1.0) as u32;
+    let h = (y + vmargin).ceil().max(1.0) as u32;
     let mut px = vec![255u8; (width * h) as usize];
 
     // Imagens (vizinho mais próximo).
@@ -235,7 +237,7 @@ mod tests {
     use super::*;
 
     fn font() -> Font {
-        load_font(include_bytes!("../../app/fonts/NotoSerif-Medium.ttf")).unwrap()
+        load_font(include_bytes!("../../../android/app/src/main/res/font/literata_regular.ttf")).unwrap()
     }
 
     fn words(t: &str) -> Vec<InWord<'_>> {
