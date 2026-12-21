@@ -124,3 +124,57 @@ pub fn sentence_pt(segs: &[&SegRow]) -> (String, Vec<i64>) {
     }
     (parts.join(" "), missing)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn segrow(id: i64, pt: Option<&str>) -> SegRow {
+        SegRow {
+            id,
+            page_no: 0,
+            idx: id as u32,
+            para: 0,
+            kind: core_text::Kind::Text,
+            text_en: format!("segment {id}."),
+            text_pt: pt.map(Into::into),
+            bbox: core_text::Rect::default(),
+            spans: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sentence_pt_joins_translated_segments() {
+        let (a, b) = (segrow(1, Some("Olá.")), segrow(2, Some("Tudo bem?")));
+        let (text, missing) = sentence_pt(&[&a, &b]);
+        assert_eq!(text, "Olá. Tudo bem?");
+        assert!(missing.is_empty());
+    }
+
+    #[test]
+    fn sentence_pt_marks_pending_segments() {
+        let (a, b, c) = (segrow(1, Some("Olá.")), segrow(2, None), segrow(3, None));
+        let (text, missing) = sentence_pt(&[&a, &b, &c]);
+        assert_eq!(text, format!("Olá. {PENDING} {PENDING}"));
+        assert_eq!(missing, vec![2, 3]);
+    }
+
+    #[test]
+    fn word_card_without_lexicon_explains_and_keeps_footer() {
+        let store = Store::open_memory().unwrap();
+        let seg = segrow(1, Some("Frase traduzida."));
+        let card = word_card(None, &store, 0, "truth,", None, Some(&seg));
+        assert_eq!(card.word, "truth");
+        assert_eq!(card.lemma, "truth");
+        assert_eq!(card.footer_pt, "Frase traduzida.");
+        assert!(card.definition.contains("dicionário ainda está sendo preparado"));
+    }
+
+    #[test]
+    fn word_card_footer_is_pending_without_translation() {
+        let store = Store::open_memory().unwrap();
+        let seg = segrow(1, None);
+        let card = word_card(None, &store, 0, "truth", None, Some(&seg));
+        assert_eq!(card.footer_pt, PENDING);
+    }
+}

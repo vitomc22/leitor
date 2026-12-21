@@ -209,3 +209,71 @@ impl Shared {
         self.cache.lock().unwrap().evict_book(book);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_pdf::GrayImage;
+    use core_text::Rect;
+
+    fn img(bytes: usize) -> Arc<GrayImage> {
+        Arc::new(GrayImage {
+            w: bytes as u32,
+            h: 1,
+            px: vec![7u8; bytes],
+        })
+    }
+
+    fn key(page: u32) -> (i64, u32, [i32; 5]) {
+        GrayCache::key(1, page, &Rect::new(0.0, 0.0, 10.0, 10.0), 1.5)
+    }
+
+    #[test]
+    fn cache_key_rounds_geometry() {
+        let a = GrayCache::key(1, 2, &Rect::new(0.4, 9.6, 10.4, 20.2), 1.234);
+        let b = GrayCache::key(1, 2, &Rect::new(0.0, 9.0, 10.0, 20.0), 1.2344);
+        assert_eq!(a, b);
+        assert_ne!(a, GrayCache::key(1, 3, &Rect::new(0.0, 9.0, 10.0, 20.0), 1.2344));
+    }
+
+    #[test]
+    fn cache_hit_moves_entry_to_the_front() {
+        let mut c = GrayCache::new(25);
+        let (k0, k1) = (key(0), key(1));
+        c.put(k0, img(10));
+        c.put(k1, img(10));
+        assert!(c.get(&k0).is_some());
+        // k0 foi usado por último: com orçamento apertado ele sobrevive e k1 sai.
+        c.put(key(2), img(10));
+        assert!(c.get(&k0).is_some());
+        assert!(c.get(&k1).is_none());
+    }
+
+    #[test]
+    fn cache_evicts_oldest_entries_over_budget() {
+        let mut c = GrayCache::new(25);
+        c.put(key(0), img(10));
+        c.put(key(1), img(10));
+        c.put(key(2), img(10)); // 30 bytes > 25: o mais antigo (p0) sai
+        assert!(c.get(&key(0)).is_none());
+        assert!(c.get(&key(1)).is_some());
+        assert!(c.get(&key(2)).is_some());
+        // O último item nunca é descartado, mesmo sozinho acima do orçamento.
+        let mut c = GrayCache::new(1);
+        c.put(key(0), img(50));
+        assert!(c.get(&key(0)).is_some());
+    }
+
+    #[test]
+    fn evict_book_keeps_other_books_and_accounts_bytes() {
+        let mut c = GrayCache::new(1 << 20);
+        c.put(GrayCache::key(1, 0, &Rect::default(), 1.0), img(10));
+        c.put(GrayCache::key(1, 1, &Rect::default(), 1.0), img(10));
+        c.put(GrayCache::key(2, 0, &Rect::default(), 1.0), img(10));
+        c.evict_book(1);
+        assert!(c.get(&GrayCache::key(1, 0, &Rect::default(), 1.0)).is_none());
+        assert!(c.get(&GrayCache::key(1, 1, &Rect::default(), 1.0)).is_none());
+        assert!(c.get(&GrayCache::key(2, 0, &Rect::default(), 1.0)).is_some());
+        assert_eq!(c.bytes, 10);
+    }
+}
