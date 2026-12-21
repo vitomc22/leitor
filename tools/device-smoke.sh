@@ -22,10 +22,29 @@ adb shell am start -n br.leitor/.MainActivity --es add $EXT/smoke.pdf >/dev/null
 # Espera a página renderizar e lê a geometria.
 view=""
 for _ in $(seq 1 40); do
-  view=$(adb logcat -d -s leitor:I | grep -o 'VIEW page=0 .*' | tail -1 || true)
+  view=$(adb logcat -d -s leitor:I | grep -oE 'VIEW page=[0-9]+ .*' | tail -1 || true)
   [[ -n $view ]] && break; sleep 0.5
 done
 [[ -n $view ]] || fail "página não renderizou"
+
+# O livro pode reabrir na última página lida. Volta ao início tocando na
+# margem esquerda da página (zona "anterior"), pois o smoke depende das
+# coordenadas da página 0.
+page=${view#*page=}; page=${page%% *}
+if [[ $page -ne 0 ]]; then
+  echo "livro abriu na página $page; voltando à página 0"
+  (( page <= 50 )) || fail "livro na página $page; rode 'adb shell pm clear br.leitor' para um teste limpo"
+  size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+')
+  W=${size%x*}; H=${size#*x}
+  adb logcat -c
+  for _ in $(seq 1 "$page"); do adb shell input tap 20 $((H / 2)); sleep 0.4; done
+  view=""
+  for _ in $(seq 1 30); do
+    view=$(adb logcat -d -s leitor:I | grep -oE 'VIEW page=0 .*' | tail -1 || true)
+    [[ -n $view ]] && break; sleep 0.5
+  done
+  [[ -n $view ]] || fail "não voltou para a página 0 (x0=$W)"
+fi
 echo "geometria: $view"
 
 # Palavra-alvo: 3ª palavra da 1ª linha do gabarito ("truth").
