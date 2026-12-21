@@ -41,8 +41,15 @@ pub fn spawn_prep(sh: Arc<Shared>) {
     std::thread::Builder::new()
         .name("prep".into())
         .spawn(move || {
-            if let Err(e) = prep_loop(&sh) {
-                log::error!("prep: {e:#}");
+            // Um erro transitório (ex.: disputa de lock no SQLite) não pode matar
+            // a thread para sempre e deixar o livro preso em "preparando".
+            while !sh.stop.load(Ordering::SeqCst) {
+                if let Err(e) = prep_loop(&sh) {
+                    log::error!("prep: {e:#}");
+                    std::thread::sleep(Duration::from_millis(500));
+                } else {
+                    break;
+                }
             }
         })
         .unwrap();
@@ -241,8 +248,13 @@ pub fn spawn_translator(sh: Arc<Shared>) {
     std::thread::Builder::new()
         .name("traducao".into())
         .spawn(move || {
-            if let Err(e) = translate_loop(&sh) {
-                log::error!("tradução: {e:#}");
+            while !sh.stop.load(Ordering::SeqCst) {
+                if let Err(e) = translate_loop(&sh) {
+                    log::error!("tradução: {e:#}");
+                    std::thread::sleep(Duration::from_millis(500));
+                } else {
+                    break;
+                }
             }
         })
         .unwrap();

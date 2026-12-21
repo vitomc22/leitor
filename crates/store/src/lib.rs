@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use core_text::{blob, Kind, Rect, Segment, Span};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub mod srs;
 
@@ -263,8 +263,13 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(conn: Connection) -> Result<Store> {
+    fn init(mut conn: Connection) -> Result<Store> {
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        // Todas as transações deste banco são de escrita: BEGIN IMMEDIATE já reserva
+        // o lock e respeita o busy_timeout. Diferida, uma transação que lê antes de
+        // escrever falha na hora com SQLITE_BUSY_SNAPSHOT quando outra conexão gravou
+        // no meio (importação x worker de preparação/tradução).
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
         // Migração atômica: várias threads podem abrir o banco ao mesmo tempo.
         conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -1251,6 +1256,40 @@ mod tests {
         s.set_cover_with_kind(b, &png, "pdf").unwrap();
         assert_eq!(s.encoded_cover(b).unwrap().unwrap(), png);
         assert_eq!(s.book(b).unwrap().unwrap().cover_kind, "pdf");
+    }
+
+    #[test]
+    fn write_transaction_waits_for_other_writer_instead_of_failing() {
+        // Regressão: importação e worker de preparação gravam ao mesmo tempo.
+        // Uma transação diferida que lê antes de escrever falhava na hora com
+        // "database is locked" (SQLITE_BUSY_SNAPSHOT), sem respeitar o busy_timeout.
+        let p = std::env::temp_dir().join(format!("leitor-busy-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_file(p.with_extension("db-wal"));
+        let _ = std::fs::remove_file(p.with_extension("db-shm"));
+        let s = Store::open(&p).unwrap();
+        let b = book(&s, 3);
+        s.save_page(b, 0, &[seg("Hello world.", 0)], false, false).unwrap();
+
+        // Outra conexão segura o lock de escrita, como a importação do livro.
+        let other = Connection::open(&p).unwrap();
+        other.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        other.execute("UPDATE books SET status = 'preparing' WHERE id = ?1", params![b]).unwrap();
+
+        let writer = std::thread::spawn(move || {
+            s.save_page(b, 1, &[seg("Second page.", 0)], false, false)?;
+            s.set_translations(&[(s.page_segments(b, 1)?.first().unwrap().id, "Segunda página.".into())])?;
+            Ok::<_, anyhow::Error>(s)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        other.execute_batch("COMMIT").unwrap();
+
+        let s = writer.join().unwrap().expect("gravação concorrente não pode falhar com 'database is locked'");
+        let segs = s.page_segments(b, 1).unwrap();
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].text_pt.as_deref(), Some("Segunda página."));
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]
