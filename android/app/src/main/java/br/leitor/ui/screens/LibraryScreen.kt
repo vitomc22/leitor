@@ -512,6 +512,14 @@ fun LibraryScreen(
                             color = p.onSurfaceVariant,
                         )
                         val rows = shelf.chunked(columns)
+                        if (shelf.isEmpty()) {
+                            Text(
+                                text = "Nenhum livro encontrado para \"${state.searchQuery.trim()}\".",
+                                fontFamily = PlusJakartaSans,
+                                fontSize = 14.sp,
+                                color = p.onSurfaceVariant,
+                            )
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             rows.forEach { rowItems ->
                                 Row(
