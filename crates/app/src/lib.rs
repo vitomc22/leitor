@@ -581,3 +581,64 @@ fn vocab_json(v: &store::Vocab, now: i64) -> Value {
         "intervals": intervals
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vocab(due: i64) -> store::Vocab {
+        store::Vocab {
+            id: 7,
+            term: "truth".into(),
+            surface: "truth".into(),
+            pos: "substantivo".into(),
+            translations: "verdade".into(),
+            definition: "fato".into(),
+            context_en: "It is a truth.".into(),
+            context_pt: "É uma verdade.".into(),
+            book_id: Some(3),
+            book_title: "Livro".into(),
+            page_no: 2,
+            added_at: 0,
+            card: srs::Card {
+                stability: 1.0,
+                difficulty: 5.0,
+                reps: 1,
+                lapses: 0,
+                last_review: 0,
+                due,
+            },
+        }
+    }
+
+    #[test]
+    fn vocab_json_labels_due_now_and_future() {
+        let now = 1_000_000;
+        let v = vocab_json(&vocab(now - 60), now);
+        assert_eq!(v["dueLabel"], "Agora");
+        assert_eq!(v["intervals"].as_array().unwrap().len(), 4);
+        let future = now + 3 * 86_400;
+        let v = vocab_json(&vocab(future), now);
+        assert_eq!(v["dueLabel"], "em 3 dias");
+        assert_eq!(v["id"], 7);
+        assert_eq!(v["bookId"], 3);
+        assert_eq!(v["page"], 2);
+    }
+
+    #[test]
+    fn parse_theme_maps_ids() {
+        assert_eq!(parse_theme(0), Theme::Paper);
+        assert_eq!(parse_theme(1), Theme::Sepia);
+        assert_eq!(parse_theme(2), Theme::Inverted);
+        assert_eq!(parse_theme(3), Theme::Night);
+        assert_eq!(parse_theme(-1), Theme::Night);
+    }
+
+    #[test]
+    fn now_secs_is_a_plausible_epoch() {
+        // Depois de 2024 e antes de 2100.
+        let t = now_secs();
+        assert!(t > 1_700_000_000, "{t}");
+        assert!(t < 4_102_444_800, "{t}");
+    }
+}
